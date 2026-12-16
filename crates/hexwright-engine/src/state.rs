@@ -139,6 +139,8 @@ pub struct GameState {
     pub last_roll: Option<(u8, u8)>,
     pub events: Vec<Event>,
     pub(crate) rng: Rng,
+    pub(crate) forced_dev_card: Option<DevCard>,
+    pub(crate) forced_steal: Option<crate::resources::Resource>,
 }
 
 impl GameState {
@@ -182,6 +184,8 @@ impl GameState {
             last_roll: None,
             events: Vec::new(),
             rng,
+            forced_dev_card: None,
+            forced_steal: None,
         }
     }
 

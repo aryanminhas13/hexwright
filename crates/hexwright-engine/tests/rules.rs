@@ -270,3 +270,41 @@ fn bank_shortage_pays_nobody_when_several_are_owed() {
     assert_eq!(g.players[2].hand.get(r), 0);
     assert_eq!(g.bank.get(r), 1);
 }
+
+#[test]
+fn any_dev_card_can_be_played_before_rolling() {
+    let mut g = blank_main_phase(11);
+    g.phase = Phase::BeforeRoll;
+    g.players[0].dev_cards = [0, 0, 1, 0, 0];
+    g.apply(Action::PlayYearOfPlenty(Resource::Ore, Resource::Grain))
+        .unwrap();
+    assert_eq!(g.phase, Phase::BeforeRoll);
+    assert_eq!(g.players[0].hand, ResourceSet::new(0, 0, 0, 1, 1));
+    g.apply(Action::RollDice).unwrap();
+}
+
+#[test]
+fn forced_outcomes_replay_recorded_games() {
+    let topo = topology();
+    let mut g = blank_main_phase(12);
+    g.dev_deck = vec![DevCard::Knight, DevCard::Monopoly, DevCard::VictoryPoint];
+    g.players[0].hand = ResourceSet::new(0, 0, 1, 1, 1);
+    g.bank = ResourceSet::new(19, 19, 18, 18, 18);
+    g.force_next_dev_card(DevCard::Monopoly);
+    g.apply(Action::BuyDevCard).unwrap();
+    assert_eq!(g.players[0].new_dev_cards[DevCard::Monopoly.index()], 1);
+
+    g.phase = Phase::MoveRobber;
+    let hex = (0..19u8).find(|&h| h != g.robber).unwrap();
+    let v = topo.hex_vertices[hex as usize][0];
+    g.buildings[v as usize] = Some((1, Building::Settlement));
+    g.players[1].hand = ResourceSet::new(5, 0, 0, 0, 1);
+    g.bank = ResourceSet::new(14, 19, 19, 19, 18);
+    g.force_next_steal(Resource::Ore);
+    g.apply(Action::MoveRobber {
+        hex,
+        victim: Some(1),
+    })
+    .unwrap();
+    assert_eq!(g.players[1].hand, ResourceSet::new(5, 0, 0, 0, 0));
+}

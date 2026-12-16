@@ -1,0 +1,10 @@
+[package]
+name = "hexwright-replay"
+version = "0.1.0"
+description = "Imports recorded Colonist games and replays them through the engine"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hexwright-engine = { path = "../hexwright-engine" }
+serde_json = "1"

@@ -5,7 +5,7 @@ classic board game about settling an island), built to trade with other players
 and to reason about the cards opponents are hiding, the way a poker player
 reads a range.
 
-> Status: Milestone 1, the rules engine. The bot, tournament harness, game
+> Status: Milestone 1, the rules engine, verified against 23 expert games. The bot, tournament harness, game
 > service and practice UI come next. See the roadmap below.
 
 ## Why
@@ -24,6 +24,7 @@ report results from a few dozen games. Hexwright aims to:
 | --- | --- |
 | `hexwright-engine` | Deterministic rules engine: board generation, setup, dice, building, robber, development cards, bank and player trades, longest road, largest army, per-player views that hide secrets. No dependencies. |
 | `hexwright-sim` | Runs random games in parallel and reports throughput. |
+| `hexwright-replay` | Imports recorded Colonist games and replays them move by move through the engine, checking the state after every turn. |
 
 ## Quick start
 
@@ -60,6 +61,25 @@ let what_player_1_sees = game.view(1);
 - A fuzzer that plays thousands of random games and checks invariants after
   every action: resource conservation, piece counts, the distance rule,
   victory timing, and award holders.
+
+## Checked against expert games
+
+The strongest test of a rules engine is real games. `hexwright-replay` takes
+recorded games from Major League Catan (an invite-only league of top
+players, played on Colonist), replays every roll, build, trade, steal and card
+through the engine, and after each turn requires the engine's hands, bank,
+buildings, roads and robber to match the recording exactly.
+
+| Games | Turns checked | Differences | Winner matches |
+| --- | --- | --- | --- |
+| 23 | 1,576 | 0 | 23/23 |
+
+```sh
+cargo run --release -p hexwright-replay -- data/replays/
+```
+
+Raw replays are not committed (they contain player names); put them in
+`data/replays/` to run the check locally.
 
 ## Baseline throughput
 

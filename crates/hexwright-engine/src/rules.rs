@@ -121,14 +121,18 @@ impl GameState {
                 ensure(ps.hand.contains(&DEV_CARD_COST), RuleError::CannotAfford)?;
                 ensure(!self.dev_deck.is_empty(), RuleError::DeckEmpty)
             }
-            (Phase::Main, PlayRoadBuilding) => self.can_play_dev(p, DevCard::RoadBuilding),
-            (Phase::Main, PlayYearOfPlenty(a, b)) => {
+            (Phase::BeforeRoll | Phase::Main, PlayRoadBuilding) => {
+                self.can_play_dev(p, DevCard::RoadBuilding)
+            }
+            (Phase::BeforeRoll | Phase::Main, PlayYearOfPlenty(a, b)) => {
                 self.can_play_dev(p, DevCard::YearOfPlenty)?;
                 let mut want = ResourceSet::single(a, 1);
                 want.add(&ResourceSet::single(b, 1));
                 ensure(self.bank.contains(&want), RuleError::BankEmpty)
             }
-            (Phase::Main, PlayMonopoly(_)) => self.can_play_dev(p, DevCard::Monopoly),
+            (Phase::BeforeRoll | Phase::Main, PlayMonopoly(_)) => {
+                self.can_play_dev(p, DevCard::Monopoly)
+            }
             (Phase::Main, BankTrade { give, get }) => {
                 ensure(give != get, RuleError::InvalidTrade)?;
                 ensure(
@@ -245,7 +249,7 @@ impl GameState {
                         self.phase = if left > 0 && self.any_road_placeable(p) {
                             Phase::RoadBuilding { roads_left: left }
                         } else {
-                            Phase::Main
+                            self.turn_phase()
                         };
                     }
                     _ => {}
@@ -257,7 +261,17 @@ impl GameState {
             }
             BuyDevCard => {
                 self.pay(p, &DEV_CARD_COST);
-                let card = self.dev_deck.pop().expect("deck checked");
+                let card = match self.forced_dev_card.take() {
+                    Some(c) => {
+                        let i = self
+                            .dev_deck
+                            .iter()
+                            .position(|&d| d == c)
+                            .expect("forced card in deck");
+                        self.dev_deck.swap_remove(i)
+                    }
+                    None => self.dev_deck.pop().expect("deck checked"),
+                };
                 self.players[pi].new_dev_cards[card.index()] += 1;
                 self.emit(Event::BoughtDevCard { player: p, card });
             }
@@ -284,7 +298,7 @@ impl GameState {
                 self.phase = if n > 0 && self.any_road_placeable(p) {
                     Phase::RoadBuilding { roads_left: n }
                 } else {
-                    Phase::Main
+                    self.turn_phase()
                 };
             }
             PlayYearOfPlenty(a, b) => {
@@ -334,7 +348,14 @@ impl GameState {
                 self.emit(Event::RobberMoved { player: p, hex });
                 if let Some(v) = victim {
                     let hand = self.players[v as usize].hand;
-                    let mut pick = self.rng.below(hand.total());
+                    let forced = self.forced_steal.take().filter(|&r| hand.get(r) > 0);
+                    let mut pick = match forced {
+                        Some(r) => Resource::ALL[..r.index()]
+                            .iter()
+                            .map(|&x| hand.get(x) as u32)
+                            .sum(),
+                        None => self.rng.below(hand.total()),
+                    };
                     let r = Resource::ALL
                         .into_iter()
                         .find(|&r| {
@@ -520,6 +541,50 @@ impl GameState {
         self.phase = Phase::Main;
     }
 
+    /// The phase to return to after an interruption (robber, road building).
+    fn turn_phase(&self) -> Phase {
+        if self.rolled_this_turn {
+            Phase::Main
+        } else {
+            Phase::BeforeRoll
+        }
+    }
+
+    /// Discard for a specific player. During a discard any player who still owes
+    /// cards may go; `apply` uses `actor()`'s fixed order, the importer uses this.
+    pub fn apply_discard_for(&mut self, player: PlayerId, r: Resource) -> R {
+        ensure(self.phase == Phase::Discard, RuleError::WrongPhase)?;
+        let pi = player as usize;
+        ensure(
+            pi < self.players.len()
+                && self.discard_remaining[pi] > 0
+                && self.players[pi].hand.get(r) > 0,
+            RuleError::NoCardToDiscard,
+        )?;
+        let one = ResourceSet::single(r, 1);
+        self.players[pi].hand.sub(&one);
+        self.bank.add(&one);
+        self.discard_remaining[pi] -= 1;
+        self.emit(Event::Discarded {
+            player,
+            resource: r,
+        });
+        if self.discard_remaining.iter().all(|&n| n == 0) {
+            self.phase = Phase::MoveRobber;
+        }
+        Ok(())
+    }
+
+    /// Makes the next development card bought be `card` (for replaying recorded games).
+    pub fn force_next_dev_card(&mut self, card: DevCard) {
+        self.forced_dev_card = Some(card);
+    }
+
+    /// Makes the next steal take `r` (for replaying recorded games).
+    pub fn force_next_steal(&mut self, r: Resource) {
+        self.forced_steal = Some(r);
+    }
+
     fn pay(&mut self, p: PlayerId, cost: &ResourceSet) {
         self.players[p as usize].hand.sub(cost);
         self.bank.add(cost);
@@ -625,7 +690,17 @@ impl GameState {
                     .iter()
                     .map(|&e| BuildRoad(e)),
             ),
-            Phase::BeforeRoll => cands.extend([RollDice, PlayKnight]),
+            Phase::BeforeRoll => {
+                cands.extend([RollDice, PlayKnight, PlayRoadBuilding]);
+                if !self.played_dev_this_turn {
+                    for (i, &a) in Resource::ALL.iter().enumerate() {
+                        for &b in &Resource::ALL[i..] {
+                            cands.push(PlayYearOfPlenty(a, b));
+                        }
+                        cands.push(PlayMonopoly(a));
+                    }
+                }
+            }
             Phase::Main => {
                 let ps = &self.players[p as usize];
                 if ps.hand.contains(&ROAD_COST) {
