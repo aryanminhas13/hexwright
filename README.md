@@ -166,7 +166,23 @@ All on unseen boards 1000-1149, 600 games each (every board, every seat):
 | openinglab+heuristic | 3x heuristic | 22.0% | 18.9% - 25.5% | 7.6 |
 | **openinglab+mcts-belief** | 3x heuristic | **38.5%** | 34.7% - 42.5% | 7.9 |
 
-What this says, honestly:
+**Expert rules (`mcts-strategy`).** Three rules from a national champion: price
+in the expected loss from a 7 when holding more than 7 cards, lean towards a dev
+card when over 7, and when one card short of a city or settlement, rob whoever
+most likely holds that card (from the belief tracker).
+
+| Bot | vs | Win rate | 95% interval |
+| --- | --- | --- | --- |
+| mcts-strategy | 3x heuristic | 33.3% | 29.7% - 37.2% |
+| openinglab+mcts-strategy | 3x heuristic | 39.2% | 35.3% - 43.1% |
+| openinglab+mcts-strategy vs openinglab+mcts-belief, same table | 2x heuristic | 30.0% vs 30.2% | - |
+
+No measurable effect: the search already samples steals from the tracker and
+rolls 7s in its playouts, so it finds most of this on its own. The rules stay
+as an option for the practice mode, where explaining a move matters as much as
+finding it.
+
+What the Milestone 4 numbers say, honestly:
 
 - Belief tracking and OpeningLab openings each point the right way; together the
   bot wins 38.5% against a 25% fair share. Each step is measured on

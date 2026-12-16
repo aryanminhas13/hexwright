@@ -252,6 +252,11 @@ impl GameState {
         vp
     }
 
+    /// Whether the current player has rolled this turn.
+    pub fn has_rolled(&self) -> bool {
+        self.rolled_this_turn
+    }
+
     pub fn victory_points(&self, p: PlayerId) -> u8 {
         self.public_victory_points(p) + self.players[p as usize].hidden_victory_points()
     }

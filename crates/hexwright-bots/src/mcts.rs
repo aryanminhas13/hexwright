@@ -30,6 +30,10 @@ pub struct MctsConfig {
     pub use_belief: bool,
     /// Search player-to-player trades (offers, answers, partner choice).
     pub trades: bool,
+    /// Expert rules from Aryan: price in the risk of a 7 when holding more than
+    /// the discard limit, buy dev cards to get under it, and rob the player most
+    /// likely to hold the card that completes a city or settlement.
+    pub strategy: bool,
 }
 
 impl Default for MctsConfig {
@@ -41,6 +45,7 @@ impl Default for MctsConfig {
             temperature: 1.0,
             use_belief: false,
             trades: false,
+            strategy: false,
         }
     }
 }
@@ -157,6 +162,26 @@ fn production(s: &GameState, p: u8) -> (f32, u32) {
 
 /// Each player's chance of winning from `s`, estimated from a hand-written score.
 pub fn evaluate(s: &GameState, temperature: f32) -> [f32; 4] {
+    evaluate_with(s, temperature, false)
+}
+
+/// Chance that a 7 is rolled before `p` next rolls, from the current position.
+fn seven_risk(s: &GameState, p: u8) -> f32 {
+    let n = s.num_players();
+    // Rolls still to come before p's own next roll (p's own roll counts: a 7 then
+    // still makes p discard).
+    let ahead = (p + n - s.current) % n;
+    let mut rolls = ahead as i32 + 1;
+    if s.has_rolled() {
+        rolls -= 1;
+    }
+    if rolls <= 0 {
+        rolls = n as i32;
+    }
+    1.0 - (5.0f32 / 6.0).powi(rolls)
+}
+
+pub fn evaluate_with(s: &GameState, temperature: f32, strategy: bool) -> [f32; 4] {
     let n = s.num_players() as usize;
     let mut out = [0.0f32; 4];
     if let Some(w) = s.winner() {
@@ -173,6 +198,14 @@ pub fn evaluate(s: &GameState, temperature: f32) -> [f32; 4] {
             + ps.dev_card_count() as f32 * 0.3
             + ps.hand.total().min(7) as f32 * 0.05
             + ps.knights_played as f32 * 0.1;
+        if strategy {
+            let hand = ps.hand.total();
+            let limit = s.config.discard_limit as u32;
+            if hand > limit {
+                // Expected cards lost to a 7, each worth about a quarter of a build.
+                *score -= seven_risk(s, p as u8) * (hand / 2) as f32 * 0.2;
+            }
+        }
     }
     let max = scores[..n].iter().cloned().fold(f32::MIN, f32::max);
     let mut sum = 0.0;
@@ -186,10 +219,15 @@ pub fn evaluate(s: &GameState, temperature: f32) -> [f32; 4] {
     out
 }
 
-fn playout_pick(s: &GameState, legal: &[Action], rng: &mut Rng) -> Action {
-    let _ = s;
+fn playout_pick(s: &GameState, legal: &[Action], rng: &mut Rng, strategy: bool) -> Action {
+    // Over the discard limit with nothing better to build: a dev card banks
+    // three cards safely (Aryan's rule for road players).
+    let heavy =
+        strategy && s.players[s.actor() as usize].hand.total() > s.config.discard_limit as u32;
     let weight = |a: &Action| -> u32 {
         match a {
+            Action::BuyDevCard if heavy => 45,
+            Action::EndTurn if heavy => 2,
             Action::BuildCity(_) => 60,
             Action::BuildSettlement(_) => 40,
             Action::BuildRoad(_) => 4,
@@ -209,7 +247,51 @@ fn playout_pick(s: &GameState, legal: &[Action], rng: &mut Rng) -> Action {
     legal[0]
 }
 
+/// The one resource `hand` lacks to afford a city or settlement, if it is
+/// exactly one card short of either (city first: it is the bigger move).
+pub fn one_card_short(hand: &hexwright_engine::ResourceSet) -> Option<hexwright_engine::Resource> {
+    use hexwright_engine::resources::{CITY_COST, SETTLEMENT_COST};
+    use hexwright_engine::Resource;
+    for cost in [CITY_COST, SETTLEMENT_COST] {
+        let missing: Vec<(Resource, u8)> = Resource::ALL
+            .iter()
+            .map(|&r| (r, cost.get(r).saturating_sub(hand.get(r))))
+            .filter(|&(_, m)| m > 0)
+            .collect();
+        if let [(r, 1)] = missing[..] {
+            return Some(r);
+        }
+    }
+    None
+}
+
 impl MctsBot {
+    /// Aryan's robber rule: one card off a big move, rob whoever on the chosen
+    /// hex most likely holds that card.
+    fn rob_for_missing_card(&self, view: &PlayerView, legal: &[Action], hex: u8) -> Option<Action> {
+        let need = one_card_short(&view.hand)?;
+        let belief = self.belief.as_ref()?;
+        legal
+            .iter()
+            .filter_map(|a| match *a {
+                Action::MoveRobber {
+                    hex: h,
+                    victim: Some(v),
+                } if h == hex => Some(v),
+                _ => None,
+            })
+            .map(|v| {
+                let cards = view.players[v as usize].card_count.max(1) as f64;
+                (v, belief.expected(v)[need as usize] / cards)
+            })
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+            .filter(|&(_, p)| p > 0.0)
+            .map(|(v, _)| Action::MoveRobber {
+                hex,
+                victim: Some(v),
+            })
+    }
+
     fn search(&mut self, view: &PlayerView, root_legal: &[Action]) -> Action {
         let mut nodes = vec![Node::new()];
         let c = self.config.exploration;
@@ -279,10 +361,10 @@ impl MctsBot {
                     break;
                 }
                 let legal = candidates(&s, self.config.trades);
-                let a = playout_pick(&s, &legal, &mut self.rng);
+                let a = playout_pick(&s, &legal, &mut self.rng, self.config.strategy);
                 s.apply(a).expect("legal");
             }
-            let value = evaluate(&s, self.config.temperature);
+            let value = evaluate_with(&s, self.config.temperature, self.config.strategy);
             for &id in &path {
                 nodes[id].visits += 1;
                 for (acc, v) in nodes[id].value.iter_mut().zip(value) {
@@ -330,7 +412,19 @@ impl Bot for MctsBot {
         if root.is_empty() {
             return self.simple.act(view, legal);
         }
-        self.search(view, &root)
+        let chosen = self.search(view, &root);
+        if self.config.strategy {
+            if let Action::MoveRobber {
+                hex,
+                victim: Some(_),
+            } = chosen
+            {
+                if let Some(better) = self.rob_for_missing_card(view, legal, hex) {
+                    return better;
+                }
+            }
+        }
+        chosen
     }
 }
 
@@ -357,6 +451,21 @@ mod tests {
             g.apply(a).unwrap();
             steps += 1;
         }
+    }
+
+    #[test]
+    fn one_card_short_finds_the_missing_card() {
+        use hexwright_engine::{Resource, ResourceSet};
+        // Two grain and two ore: one ore short of a city.
+        let mut h = ResourceSet::single(Resource::Grain, 2);
+        h.add(&ResourceSet::single(Resource::Ore, 2));
+        assert_eq!(one_card_short(&h), Some(Resource::Ore));
+        // Brick, lumber, wool: one grain short of a settlement.
+        let mut h = ResourceSet::single(Resource::Brick, 1);
+        h.add(&ResourceSet::single(Resource::Lumber, 1));
+        h.add(&ResourceSet::single(Resource::Wool, 1));
+        assert_eq!(one_card_short(&h), Some(Resource::Grain));
+        assert_eq!(one_card_short(&ResourceSet::EMPTY), None);
     }
 
     #[test]

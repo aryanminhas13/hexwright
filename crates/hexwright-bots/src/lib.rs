@@ -97,6 +97,14 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
             },
             seed,
         )),
+        "mcts-strategy" => Box::new(MctsBot::new(
+            MctsConfig {
+                use_belief: true,
+                strategy: true,
+                ..MctsConfig::default()
+            },
+            seed,
+        )),
         "mcts-trade" => Box::new(MctsBot::new(
             MctsConfig {
                 use_belief: true,
