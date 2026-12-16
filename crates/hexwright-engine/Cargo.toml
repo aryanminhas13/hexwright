@@ -1,0 +1,8 @@
+[package]
+name = "hexwright-engine"
+version = "0.1.0"
+description = "Deterministic rules engine for a 4-player hex-settlement trading game"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

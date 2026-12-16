@@ -1,0 +1,9 @@
+[package]
+name = "hexwright-sim"
+version = "0.1.0"
+description = "Runs simulated games and reports throughput"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hexwright-engine = { path = "../hexwright-engine" }
