@@ -3,6 +3,21 @@
 version = 4
 
 [[package]]
+name = "hexwright-arena"
+version = "0.1.0"
+dependencies = [
+ "hexwright-bots",
+ "hexwright-engine",
+]
+
+[[package]]
+name = "hexwright-bots"
+version = "0.1.0"
+dependencies = [
+ "hexwright-engine",
+]
+
+[[package]]
 name = "hexwright-engine"
 version = "0.1.0"
 

@@ -1,0 +1,10 @@
+[package]
+name = "hexwright-arena"
+version = "0.1.0"
+description = "Tournament harness: seeded boards, seat rotation, confidence intervals"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hexwright-engine = { path = "../hexwright-engine" }
+hexwright-bots = { path = "../hexwright-bots" }

@@ -1,0 +1,89 @@
+//! Baseline bots. Every bot sees only its own `PlayerView` plus the list of
+//! legal actions, never the full game state.
+
+mod heuristic;
+
+pub use heuristic::HeuristicBot;
+
+use hexwright_engine::{Action, PlayerView, Rng};
+
+pub trait Bot: Send {
+    fn name(&self) -> String;
+    /// Picks one of `legal` (never empty).
+    fn act(&mut self, view: &PlayerView, legal: &[Action]) -> Action;
+}
+
+/// Picks uniformly among legal actions.
+pub struct RandomBot {
+    rng: Rng,
+}
+
+impl RandomBot {
+    pub fn new(seed: u64) -> Self {
+        RandomBot {
+            rng: Rng::new(seed),
+        }
+    }
+}
+
+impl Bot for RandomBot {
+    fn name(&self) -> String {
+        "random".into()
+    }
+
+    fn act(&mut self, _view: &PlayerView, legal: &[Action]) -> Action {
+        legal[self.rng.below(legal.len() as u32) as usize]
+    }
+}
+
+/// Random, but strongly prefers building to ending the turn.
+pub struct WeightedRandomBot {
+    rng: Rng,
+}
+
+impl WeightedRandomBot {
+    pub fn new(seed: u64) -> Self {
+        WeightedRandomBot {
+            rng: Rng::new(seed),
+        }
+    }
+}
+
+impl Bot for WeightedRandomBot {
+    fn name(&self) -> String {
+        "weighted-random".into()
+    }
+
+    fn act(&mut self, _view: &PlayerView, legal: &[Action]) -> Action {
+        let weight = |a: &Action| -> u32 {
+            match a {
+                Action::BuildCity(_) => 60,
+                Action::BuildSettlement(_) => 40,
+                Action::BuildRoad(_) => 6,
+                Action::BuyDevCard => 15,
+                Action::OfferTrade { .. } => 1,
+                Action::BankTrade { .. } => 2,
+                _ => 10,
+            }
+        };
+        let total: u32 = legal.iter().map(weight).sum();
+        let mut x = self.rng.below(total);
+        for a in legal {
+            if x < weight(a) {
+                return *a;
+            }
+            x -= weight(a);
+        }
+        legal[0]
+    }
+}
+
+/// Builds a bot from its name, for command lines and configs.
+pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
+    Some(match name {
+        "random" => Box::new(RandomBot::new(seed)),
+        "weighted-random" | "weighted" => Box::new(WeightedRandomBot::new(seed)),
+        "heuristic" => Box::new(HeuristicBot::new()),
+        _ => return None,
+    })
+}

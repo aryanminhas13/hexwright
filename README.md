@@ -5,7 +5,8 @@ classic board game about settling an island), built to trade with other players
 and to reason about the cards opponents are hiding, the way a poker player
 reads a range.
 
-> Status: Milestone 1, the rules engine, verified against 23 expert games. The bot, tournament harness, game
+> Status: Milestone 2. The rules engine matches 23 expert games exactly, and
+> the tournament harness and baseline bots are in. The search bot is next. The bot, tournament harness, game
 > service and practice UI come next. See the roadmap below.
 
 ## Why
@@ -24,6 +25,8 @@ report results from a few dozen games. Hexwright aims to:
 | --- | --- |
 | `hexwright-engine` | Deterministic rules engine: board generation, setup, dice, building, robber, development cards, bank and player trades, longest road, largest army, per-player views that hide secrets. No dependencies. |
 | `hexwright-sim` | Runs random games in parallel and reports throughput. |
+| `hexwright-bots` | Bot interface plus baseline bots: random, weighted random, and a rule-based heuristic bot. |
+| `hexwright-arena` | Tournament harness: same seeded boards for every lineup, every bot in every seat, Wilson 95% confidence intervals. |
 | `hexwright-replay` | Imports recorded Colonist games and replays them move by move through the engine, checking the state after every turn. |
 
 ## Quick start
@@ -81,6 +84,29 @@ cargo run --release -p hexwright-replay -- data/replays/
 Raw replays are not committed (they contain player names); put them in
 `data/replays/` to run the check locally.
 
+## Tournament harness
+
+```sh
+cargo run --release -p hexwright-arena -- --boards 500 heuristic random random random
+```
+
+Each board seed is played once per seat rotation, so every bot plays every
+seat on every board with the same dice, and luck cancels out across a
+lineup (the idea behind duplicate poker and bridge). A deterministic bot
+playing three copies of itself scores exactly 25% in every seat, which is a
+built-in check that seating is fair.
+
+First leaderboard (500 boards, 2,000 games per bot):
+
+| Bot | vs | Win rate | 95% interval | Avg VP |
+| --- | --- | --- | --- | --- |
+| heuristic | 3x random | 100.0% | 99.8% - 100% | 10.2 |
+| heuristic | 3x weighted random | 100.0% | 99.6% - 100% | 10.1 |
+| heuristic | 3x heuristic | 25.0% | 22.4% - 27.8% | 7.6 |
+
+Beating random bots is only a sanity check. The real bar is the search bot
+beating the heuristic, then a head-to-head against Catanatron's AlphaBeta.
+
 ## Baseline throughput
 
 Random-play games (about 230 turns each, much longer than real games), release
@@ -95,8 +121,8 @@ These are the "before" numbers; profiling and optimisation come later.
 
 ## Roadmap
 
-1. Rules engine (this milestone)
-2. Tournament harness and baseline bots
+1. Rules engine (done, verified against 23 MLC games)
+2. Tournament harness and baseline bots (done)
 3. Determinized Monte Carlo tree search bot
 4. Belief tracking over hidden hands, trading and robber policy
 5. Head-to-head benchmark against Catanatron's AlphaBeta bot

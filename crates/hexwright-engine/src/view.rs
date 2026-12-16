@@ -1,7 +1,10 @@
 //! What one player is allowed to see. Bots receive this, never the full state,
 //! so they cannot peek at hidden hands or the deck order.
 
+use std::sync::Arc;
+
 use crate::action::{Building, Event, PlayerId};
+use crate::board::Board;
 use crate::resources::ResourceSet;
 use crate::state::{GameState, Phase, TradeOffer};
 use crate::topology::{HexId, NUM_EDGES, NUM_VERTICES};
@@ -18,6 +21,8 @@ pub struct OpponentInfo {
 #[derive(Clone, Debug)]
 pub struct PlayerView {
     pub me: PlayerId,
+    pub board: Arc<Board>,
+    pub points_to_win: u8,
     pub hand: ResourceSet,
     pub dev_cards: [u8; 5],
     pub new_dev_cards: [u8; 5],
@@ -42,6 +47,8 @@ impl GameState {
         let ps = &self.players[me as usize];
         PlayerView {
             me,
+            board: Arc::clone(&self.board),
+            points_to_win: self.config.points_to_win,
             hand: ps.hand,
             dev_cards: ps.dev_cards,
             new_dev_cards: ps.new_dev_cards,

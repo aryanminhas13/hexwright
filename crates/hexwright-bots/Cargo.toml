@@ -1,0 +1,9 @@
+[package]
+name = "hexwright-bots"
+version = "0.1.0"
+description = "Baseline bots for the Hexwright engine"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hexwright-engine = { path = "../hexwright-engine" }

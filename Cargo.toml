@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hexwright-engine", "crates/hexwright-sim", "crates/hexwright-replay"]
+members = ["crates/hexwright-engine", "crates/hexwright-sim", "crates/hexwright-replay", "crates/hexwright-bots", "crates/hexwright-arena"]
 
 [workspace.package]
 edition = "2021"
