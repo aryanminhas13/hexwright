@@ -104,9 +104,10 @@ pub enum Event {
         player: PlayerId,
         edge: EdgeId,
     },
+    /// `card` is None in views of other players: the purchase is public, the card is not.
     BoughtDevCard {
         player: PlayerId,
-        card: DevCard,
+        card: Option<DevCard>,
     },
     PlayedDevCard {
         player: PlayerId,
@@ -129,10 +130,11 @@ pub enum Event {
         player: PlayerId,
         hex: HexId,
     },
+    /// `resource` is None in views of players other than the thief and victim.
     Stole {
         thief: PlayerId,
         victim: PlayerId,
-        resource: Resource,
+        resource: Option<Resource>,
     },
     BankTraded {
         player: PlayerId,

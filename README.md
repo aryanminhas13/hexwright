@@ -132,6 +132,52 @@ headline number is always reported on boards that were not used for tuning.
 Beating random bots is only a sanity check. The real bar is the search bot
 beating the heuristic, then a head-to-head against Catanatron's AlphaBeta.
 
+### Reading hands, trading and openings (Milestone 4)
+
+**Belief tracker.** Every bot keeps a weighted list of possible hands for each
+opponent, updated from public events: production, builds, trade offers,
+discards, and steals where only the thief and victim see the card. Checked on
+the 23 MLC games (replays reveal every hand, so the truth is known):
+
+| Measure (18,912 checks) | Tracker | Naive guess |
+| --- | --- | --- |
+| Probability on the true hand | 73.1% | - |
+| Hand known exactly | 56.0% | - |
+| Cards off per hand | 0.54 | 2.56 |
+
+The search bot samples opponents' hands from the tracker instead of dealing
+unknown cards uniformly (`mcts-belief`), and can also make and answer 1:1 and
+2:1 trade offers (`mcts-trade`).
+
+**OpeningLab openings.** `openinglab+<bot>` lets
+[OpeningLab](https://github.com/aryanminhas13/Catan-Placement-Bot), a separate
+expert-calibrated opening evaluator, choose the opening settlements and roads,
+then hands over to `<bot>`. `tools/openinglab_bridge.py` serves OpeningLab over
+stdin/stdout; both projects use the same board lattice, so positions match by
+coordinate. Set `OPENINGLAB_PATH` to an OpeningLab checkout.
+
+All on unseen boards 1000-1149, 600 games each (every board, every seat):
+
+| Bot | vs | Win rate | 95% interval | Avg VP |
+| --- | --- | --- | --- | --- |
+| mcts | 3x heuristic | 30.8% | 27.3% - 34.6% | 7.6 |
+| mcts-belief | 3x heuristic | 33.7% | 30.0% - 37.5% | 7.8 |
+| mcts-trade | 3x heuristic | 33.5% | 29.8% - 37.4% | 7.9 |
+| openinglab+heuristic | 3x heuristic | 22.0% | 18.9% - 25.5% | 7.6 |
+| **openinglab+mcts-belief** | 3x heuristic | **38.5%** | 34.7% - 42.5% | 7.9 |
+
+What this says, honestly:
+
+- Belief tracking and OpeningLab openings each point the right way; together the
+  bot wins 38.5% against a 25% fair share. Each step is measured on
+  the same boards and seats, but neighbouring intervals still overlap, so each needs more
+  games before it counts as proven.
+- OpeningLab openings do not help the rule-based bot. Its openings plan for
+  ports, dev-card lanes and expansion races that the heuristic never carries
+  out; the search bot does.
+- Trading does not help yet. The offers are narrow (only for a card the bot is
+  one short of) and the heuristic opponents accept or refuse by simple rules.
+
 ## Baseline throughput
 
 Random-play games (about 230 turns each, much longer than real games), release
@@ -149,7 +195,7 @@ These are the "before" numbers; profiling and optimisation come later.
 1. Rules engine (done, verified against 23 MLC games)
 2. Tournament harness and baseline bots (done)
 3. Determinized Monte Carlo tree search bot (first version done)
-4. Belief tracking over hidden hands, trading and robber policy
+4. Belief tracking over hidden hands, trading, robber policy and OpeningLab openings (first version done)
 5. Head-to-head benchmark against Catanatron's AlphaBeta bot
 6. Game service (Axum, WebSockets, Postgres) and practice-mode web UI
 7. Learned evaluation (stretch)

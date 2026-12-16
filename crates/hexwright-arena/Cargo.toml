@@ -8,3 +8,5 @@ license.workspace = true
 [dependencies]
 hexwright-engine = { path = "../hexwright-engine" }
 hexwright-bots = { path = "../hexwright-bots" }
+hexwright-replay = { path = "../hexwright-replay" }
+serde_json = "1"

@@ -1,8 +1,10 @@
 //! Baseline bots. Every bot sees only its own `PlayerView` plus the list of
 //! legal actions, never the full game state.
 
+pub mod belief;
 mod heuristic;
 pub mod mcts;
+pub mod openinglab;
 pub mod sample;
 
 pub use heuristic::HeuristicBot;
@@ -88,6 +90,25 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
         "weighted-random" | "weighted" => Box::new(WeightedRandomBot::new(seed)),
         "heuristic" => Box::new(HeuristicBot::new()),
         "mcts" => Box::new(MctsBot::new(MctsConfig::default(), seed)),
+        "mcts-belief" => Box::new(MctsBot::new(
+            MctsConfig {
+                use_belief: true,
+                ..MctsConfig::default()
+            },
+            seed,
+        )),
+        "mcts-trade" => Box::new(MctsBot::new(
+            MctsConfig {
+                use_belief: true,
+                trades: true,
+                ..MctsConfig::default()
+            },
+            seed,
+        )),
+        other if other.starts_with("openinglab+") => {
+            let inner = by_name(&other["openinglab+".len()..], seed)?;
+            Box::new(openinglab::OpeningLabBot::new(inner))
+        }
         other => {
             // mcts-N[-pM]: N simulations per decision, M playout actions.
             let rest = other.strip_prefix("mcts-")?;

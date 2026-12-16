@@ -188,9 +188,16 @@ impl PlayerView {
 /// Removes what `me` could not know. Returns None for events hidden entirely.
 fn redact(e: &Event, me: PlayerId) -> Option<Event> {
     match e {
-        Event::BoughtDevCard { player, .. } if *player != me => None,
+        Event::BoughtDevCard { player, .. } if *player != me => Some(Event::BoughtDevCard {
+            player: *player,
+            card: None,
+        }),
         // The thief and the victim see the card; others only see that a steal happened.
-        Event::Stole { thief, victim, .. } if *thief != me && *victim != me => None,
+        Event::Stole { thief, victim, .. } if *thief != me && *victim != me => Some(Event::Stole {
+            thief: *thief,
+            victim: *victim,
+            resource: None,
+        }),
         other => Some(other.clone()),
     }
 }

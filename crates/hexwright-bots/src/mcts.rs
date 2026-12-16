@@ -10,9 +10,10 @@
 
 use hexwright_engine::action::Building;
 use hexwright_engine::topology::{topology, NUM_VERTICES};
-use hexwright_engine::{Action, GameState, Phase, PlayerView, Rng};
+use hexwright_engine::{Action, GameState, Phase, PlayerView, Resource, ResourceSet, Rng};
 
-use crate::sample::sample_hidden;
+use crate::belief::Belief;
+use crate::sample::sample_hidden_with;
 use crate::{Bot, HeuristicBot};
 
 #[derive(Clone, Debug)]
@@ -25,6 +26,10 @@ pub struct MctsConfig {
     pub playout_actions: u32,
     /// Sharpness of the score-to-win-chance conversion.
     pub temperature: f32,
+    /// Deal opponents' hands from the belief tracker instead of uniformly.
+    pub use_belief: bool,
+    /// Search player-to-player trades (offers, answers, partner choice).
+    pub trades: bool,
 }
 
 impl Default for MctsConfig {
@@ -34,6 +39,8 @@ impl Default for MctsConfig {
             exploration: 0.7,
             playout_actions: 20,
             temperature: 1.0,
+            use_belief: false,
+            trades: false,
         }
     }
 }
@@ -42,6 +49,7 @@ pub struct MctsBot {
     pub config: MctsConfig,
     rng: Rng,
     simple: HeuristicBot,
+    belief: Option<Belief>,
 }
 
 impl MctsBot {
@@ -50,6 +58,7 @@ impl MctsBot {
             config,
             rng: Rng::new(seed),
             simple: HeuristicBot::new(),
+            belief: None,
         }
     }
 }
@@ -70,13 +79,55 @@ impl Node {
     }
 }
 
-/// Actions the search considers. Player-to-player offers are left to the
-/// heuristic for now (their outcome depends on other players' choices, which
-/// the trade model in Milestone 4 will predict).
-fn candidates(s: &GameState) -> Vec<Action> {
+/// Actions the search considers. The engine only lists one-for-one offers;
+/// here offers are generated around what the player is short of: one-for-one
+/// and, since the player on turn usually has to pay more, two-for-one.
+fn candidates(s: &GameState, trades: bool) -> Vec<Action> {
     let mut v = s.legal_actions();
     v.retain(|a| !matches!(a, Action::OfferTrade { .. }));
+    if trades && s.phase == Phase::Main {
+        v.extend(useful_offers(s));
+    }
     v
+}
+
+fn useful_offers(s: &GameState) -> Vec<Action> {
+    use hexwright_engine::resources::{CITY_COST, DEV_CARD_COST, SETTLEMENT_COST};
+    let hand = s.players[s.actor() as usize].hand;
+    let mut short = [false; 5];
+    for cost in [SETTLEMENT_COST, CITY_COST, DEV_CARD_COST] {
+        let missing: u32 = Resource::ALL
+            .iter()
+            .map(|&r| cost.get(r).saturating_sub(hand.get(r)) as u32)
+            .sum();
+        if missing == 1 {
+            for r in Resource::ALL {
+                if hand.get(r) < cost.get(r) {
+                    short[r.index()] = true;
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for want in Resource::ALL.into_iter().filter(|r| short[r.index()]) {
+        for give in Resource::ALL
+            .into_iter()
+            .filter(|&r| r != want && !short[r.index()])
+        {
+            for n in 1..=2u8 {
+                if hand.get(give) >= n {
+                    let a = Action::OfferTrade {
+                        give: ResourceSet::single(give, n),
+                        want: ResourceSet::single(want, 1),
+                    };
+                    if s.check(&a).is_ok() {
+                        out.push(a);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Expected production in pips (city counts double), ignoring the robber's hex.
@@ -163,7 +214,11 @@ impl MctsBot {
         let mut nodes = vec![Node::new()];
         let c = self.config.exploration;
         for _ in 0..self.config.iterations {
-            let guess = sample_hidden(view, &mut self.rng);
+            let hands = match &self.belief {
+                Some(b) if self.config.use_belief => b.sample_hands(view, &mut self.rng),
+                _ => None,
+            };
+            let guess = sample_hidden_with(view, &mut self.rng, hands);
             let mut s = view.to_state(&guess, self.rng.next_u64());
             let mut path = vec![0usize];
             let mut node = 0usize;
@@ -172,9 +227,16 @@ impl MctsBot {
                     break;
                 }
                 let legal = if node == 0 {
-                    root_legal.to_vec()
+                    // Some root actions depend on hidden cards (for example confirming a
+                    // trade with a partner whose guessed hand no longer covers it), so keep
+                    // only those legal in this guess. This is standard ISMCTS.
+                    root_legal
+                        .iter()
+                        .copied()
+                        .filter(|a| s.check(a).is_ok())
+                        .collect()
                 } else {
-                    candidates(&s)
+                    candidates(&s, self.config.trades)
                 };
                 if legal.is_empty() {
                     break;
@@ -216,7 +278,7 @@ impl MctsBot {
                 if s.is_over() {
                     break;
                 }
-                let legal = candidates(&s);
+                let legal = candidates(&s, self.config.trades);
                 let a = playout_pick(&s, &legal, &mut self.rng);
                 s.apply(a).expect("legal");
             }
@@ -243,16 +305,28 @@ impl Bot for MctsBot {
     }
 
     fn act(&mut self, view: &PlayerView, legal: &[Action]) -> Action {
-        // Simple or opponent-facing decisions stay with the heuristic for now.
-        let simple = matches!(
-            view.phase,
-            Phase::Discard | Phase::TradeResponses | Phase::TradeChoosePartner
-        );
+        if self.config.use_belief {
+            let b = self
+                .belief
+                .get_or_insert_with(|| Belief::new(view.me, view.players.len()));
+            b.update(view);
+        }
+        // Discards stay with the heuristic; trade decisions too unless trades are searched.
+        let simple = match view.phase {
+            Phase::Discard => true,
+            Phase::TradeResponses | Phase::TradeChoosePartner => !self.config.trades,
+            _ => false,
+        };
         if simple || legal.len() == 1 {
             return self.simple.act(view, legal);
         }
         let mut root: Vec<Action> = legal.to_vec();
         root.retain(|a| !matches!(a, Action::OfferTrade { .. }));
+        if self.config.trades && view.phase == Phase::Main {
+            let guess = crate::sample::sample_hidden(view, &mut self.rng);
+            let s = view.to_state(&guess, 0);
+            root.extend(useful_offers(&s));
+        }
         if root.is_empty() {
             return self.simple.act(view, legal);
         }
@@ -283,6 +357,33 @@ mod tests {
             g.apply(a).unwrap();
             steps += 1;
         }
+    }
+
+    #[test]
+    fn trading_search_returns_legal_actions() {
+        let mut g = GameState::new(Config::default(), 8);
+        let cfg = MctsConfig {
+            iterations: 30,
+            playout_actions: 5,
+            use_belief: true,
+            trades: true,
+            ..MctsConfig::default()
+        };
+        let mut bots: Vec<MctsBot> = (0..4).map(|i| MctsBot::new(cfg.clone(), i)).collect();
+        let mut offers = 0;
+        let mut steps = 0;
+        while !g.is_over() && steps < 1500 {
+            let p = g.actor();
+            let legal = g.legal_actions();
+            let a = bots[p as usize].act(&g.view(p), &legal);
+            assert!(g.check(&a).is_ok(), "{a:?} not legal");
+            if matches!(a, Action::OfferTrade { .. }) {
+                offers += 1;
+            }
+            g.apply(a).unwrap();
+            steps += 1;
+        }
+        eprintln!("{offers} offers in {steps} actions");
     }
 
     #[test]

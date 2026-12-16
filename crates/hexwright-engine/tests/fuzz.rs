@@ -118,8 +118,16 @@ fn views_hide_other_players_secrets() {
             let v = g.view(me);
             for e in &v.events {
                 match e {
-                    Event::BoughtDevCard { player, .. } => assert_eq!(*player, me),
-                    Event::Stole { thief, victim, .. } => assert!(*thief == me || *victim == me),
+                    Event::BoughtDevCard { player, card } => {
+                        assert_eq!(card.is_some(), *player == me)
+                    }
+                    Event::Stole {
+                        thief,
+                        victim,
+                        resource,
+                    } => {
+                        assert_eq!(resource.is_some(), *thief == me || *victim == me)
+                    }
                     _ => {}
                 }
             }

@@ -139,7 +139,7 @@ impl<'a> Importer<'a> {
             points_to_win: settings["victoryPointsToWin"].as_u64().unwrap_or(10) as u8,
             discard_limit: settings["cardDiscardLimit"].as_u64().unwrap_or(7) as u8,
             max_trade_offers_per_turn: u8::MAX,
-            record_events: false,
+            record_events: true,
         };
         let mut game = GameState::with_board(config, board, Rng::new(0));
         let robber_tile = init["mechanicRobberState"]["locationTileIndex"].to_string();
@@ -482,7 +482,7 @@ impl<'a> Importer<'a> {
         Ok(())
     }
 
-    fn run(&mut self) -> Res<()> {
+    fn run(&mut self, observer: &mut dyn FnMut(&GameState)) -> Res<()> {
         let mut li = 0;
         for ei in 0..self.events.len() {
             self.event = ei;
@@ -508,6 +508,7 @@ impl<'a> Importer<'a> {
                 self.act(Action::EndTurn)?;
                 self.compare()?;
                 self.turns_checked += 1;
+                observer(&self.game);
             }
             if self.game.is_over() {
                 break;
@@ -530,6 +531,11 @@ fn colonist_winner(data: &Value, seat_of: &HashMap<i64, PlayerId>) -> Option<Pla
 
 /// Replays one Colonist replay (the `data` object of the replay JSON).
 pub fn import(data: &Value) -> Report {
+    import_with(data, &mut |_| {})
+}
+
+/// Like `import`, calling `observer` with the engine state after every checked turn.
+pub fn import_with(data: &Value, observer: &mut dyn FnMut(&GameState)) -> Report {
     let mut imp = match Importer::new(data) {
         Ok(i) => i,
         Err(e) => {
@@ -548,7 +554,7 @@ pub fn import(data: &Value) -> Report {
             }
         }
     };
-    let result = imp.run().map_err(|what| Divergence {
+    let result = imp.run(observer).map_err(|what| Divergence {
         event: imp.event,
         turn: imp.game.turn,
         what,

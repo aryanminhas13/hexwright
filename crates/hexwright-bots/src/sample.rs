@@ -10,6 +10,16 @@ use hexwright_engine::resources::BANK_PER_RESOURCE;
 use hexwright_engine::{DevCard, HiddenGuess, PlayerView, Resource, ResourceSet, Rng};
 
 pub fn sample_hidden(view: &PlayerView, rng: &mut Rng) -> HiddenGuess {
+    sample_hidden_with(view, rng, None)
+}
+
+/// Like `sample_hidden`, but uses `known_hands` (for example from the belief
+/// tracker) for opponents' resource cards when given.
+pub fn sample_hidden_with(
+    view: &PlayerView,
+    rng: &mut Rng,
+    known_hands: Option<Vec<ResourceSet>>,
+) -> HiddenGuess {
     let n = view.players.len();
 
     // Resource cards held by opponents, by kind.
@@ -31,6 +41,11 @@ pub fn sample_hidden(view: &PlayerView, rng: &mut Rng) -> HiddenGuess {
             }
         }
     }
+
+    let hands = match known_hands {
+        Some(h) => h,
+        None => hands,
+    };
 
     // Development cards not yet seen: the full deck minus my cards and every played card.
     let mut unseen: Vec<DevCard> = Vec::new();

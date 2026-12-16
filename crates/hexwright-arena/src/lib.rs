@@ -87,7 +87,8 @@ pub struct TournamentResult {
 pub fn play_game(seed: u64, bots: &mut [Box<dyn Bot>], max_turns: u32) -> (GameState, bool) {
     let config = Config {
         num_players: bots.len() as u8,
-        record_events: false,
+        // Bots that track hands read the event log from their views.
+        record_events: true,
         ..Config::default()
     };
     let mut game = GameState::new(config, seed);

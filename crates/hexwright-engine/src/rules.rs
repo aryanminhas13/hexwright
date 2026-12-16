@@ -178,9 +178,17 @@ impl GameState {
             (Phase::TradeChoosePartner, ConfirmTrade(partner)) => {
                 let offer = self.trade.as_ref().expect("open offer");
                 ensure(
-                    (partner as usize) < MAX_PLAYERS
+                    (partner as usize) < self.players.len()
                         && offer.responses[partner as usize] == Some(true),
                     RuleError::InvalidTrade,
+                )?;
+                // Hands cannot change between an answer and the confirmation in a real
+                // game, but a state rebuilt from a player's view may guess hands that
+                // no longer cover an accepted offer. Re-check both sides.
+                ensure(
+                    self.players[offer.from as usize].hand.contains(&offer.give)
+                        && self.players[partner as usize].hand.contains(&offer.want),
+                    RuleError::CannotAfford,
                 )
             }
             (Phase::TradeChoosePartner, CancelTrade) => Ok(()),
@@ -273,7 +281,10 @@ impl GameState {
                     None => self.dev_deck.pop().expect("deck checked"),
                 };
                 self.players[pi].new_dev_cards[card.index()] += 1;
-                self.emit(Event::BoughtDevCard { player: p, card });
+                self.emit(Event::BoughtDevCard {
+                    player: p,
+                    card: Some(card),
+                });
             }
             PlayKnight => {
                 self.use_dev(p, DevCard::Knight);
@@ -374,7 +385,7 @@ impl GameState {
                     self.emit(Event::Stole {
                         thief: p,
                         victim: v,
-                        resource: r,
+                        resource: Some(r),
                     });
                 }
                 self.phase = if self.rolled_this_turn {
