@@ -127,3 +127,28 @@ fn views_hide_other_players_secrets() {
         }
     });
 }
+
+#[test]
+fn a_view_plus_the_true_hidden_cards_rebuilds_the_game() {
+    use hexwright_engine::HiddenGuess;
+    common::play_random(21, |g, _| {
+        if g.is_over() {
+            return;
+        }
+        let me = g.actor();
+        let guess = HiddenGuess {
+            hands: g.players.iter().map(|p| p.hand).collect(),
+            dev_cards: g.players.iter().map(|p| p.dev_cards).collect(),
+            new_dev_cards: g.players.iter().map(|p| p.new_dev_cards).collect(),
+            deck: g.dev_deck.clone(),
+        };
+        let r = g.view(me).to_state(&guess, 0);
+        assert_eq!(r.players, g.players);
+        assert_eq!(r.phase, g.phase);
+        assert_eq!(r.actor(), g.actor());
+        assert_eq!(r.legal_actions(), g.legal_actions());
+        for p in 0..g.num_players() {
+            assert_eq!(r.victory_points(p), g.victory_points(p));
+        }
+    });
+}

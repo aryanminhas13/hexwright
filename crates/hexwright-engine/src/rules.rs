@@ -592,6 +592,7 @@ impl GameState {
 
     fn use_dev(&mut self, p: PlayerId, card: DevCard) {
         self.players[p as usize].dev_cards[card.index()] -= 1;
+        self.players[p as usize].played_dev_cards[card.index()] += 1;
         self.played_dev_this_turn = true;
         self.emit(Event::PlayedDevCard { player: p, card });
     }

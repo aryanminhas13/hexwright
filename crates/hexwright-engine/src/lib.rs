@@ -25,4 +25,4 @@ pub use resources::{Resource, ResourceSet};
 pub use rng::Rng;
 pub use state::{Config, GameState, Phase, PlayerState, TradeOffer};
 pub use topology::{topology, EdgeId, HexId, VertexId};
-pub use view::PlayerView;
+pub use view::{HiddenGuess, PlayerView, PublicTurnState};

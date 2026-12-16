@@ -43,6 +43,8 @@ pub struct PlayerState {
     /// Development cards bought this turn; they cannot be played until next turn.
     pub new_dev_cards: [u8; 5],
     pub knights_played: u8,
+    /// Development cards played so far, by kind (public).
+    pub played_dev_cards: [u8; 5],
     pub roads_left: u8,
     pub settlements_left: u8,
     pub cities_left: u8,
@@ -58,6 +60,7 @@ impl PlayerState {
             dev_cards: [0; 5],
             new_dev_cards: [0; 5],
             knights_played: 0,
+            played_dev_cards: [0; 5],
             roads_left: 15,
             settlements_left: 5,
             cities_left: 4,
@@ -187,6 +190,12 @@ impl GameState {
             forced_dev_card: None,
             forced_steal: None,
         }
+    }
+
+    /// Replaces the random number generator (search uses a fresh seed per
+    /// simulation so that dice and draws differ between simulations).
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Rng::new(seed);
     }
 
     pub fn num_players(&self) -> u8 {

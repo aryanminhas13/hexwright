@@ -2,8 +2,11 @@
 //! legal actions, never the full game state.
 
 mod heuristic;
+pub mod mcts;
+pub mod sample;
 
 pub use heuristic::HeuristicBot;
+pub use mcts::{MctsBot, MctsConfig};
 
 use hexwright_engine::{Action, PlayerView, Rng};
 
@@ -84,6 +87,19 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
         "random" => Box::new(RandomBot::new(seed)),
         "weighted-random" | "weighted" => Box::new(WeightedRandomBot::new(seed)),
         "heuristic" => Box::new(HeuristicBot::new()),
-        _ => return None,
+        "mcts" => Box::new(MctsBot::new(MctsConfig::default(), seed)),
+        other => {
+            // mcts-N[-pM]: N simulations per decision, M playout actions.
+            let rest = other.strip_prefix("mcts-")?;
+            let mut parts = rest.split("-p");
+            let iterations = parts.next()?.parse().ok()?;
+            let playout_actions = parts.next().map(|x| x.parse().ok()).unwrap_or(Some(0))?;
+            let cfg = MctsConfig {
+                iterations,
+                playout_actions,
+                ..MctsConfig::default()
+            };
+            Box::new(MctsBot::new(cfg, seed))
+        }
     })
 }
