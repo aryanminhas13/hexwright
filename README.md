@@ -246,7 +246,7 @@ Caveat: no player-to-player trading (Catanatron's bots never trade). Reproduce:
 cargo build --release -p hexwright-catanatron
 OPENINGLAB_PATH=/path/to/Catan-Placement-Bot catanatron-play --quiet \
   --accumulator tools/catanatron_results.py \
-  --bot "HW=exec:target/release/hexwright-catanatron openinglab+mcts-belief" \
+  --bot "HW=exec:target/release/hexwright-catanatron openinglab+mcts-v2g" \
   --players "AB,AB,HW:timeout_ms=5000,HW:timeout_ms=5000" --num 100
 ```
 
