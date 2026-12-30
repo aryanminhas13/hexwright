@@ -10,7 +10,9 @@
 
 use hexwright_engine::action::Building;
 use hexwright_engine::topology::{topology, NUM_VERTICES};
-use hexwright_engine::{Action, GameState, Phase, PlayerView, Resource, ResourceSet, Rng};
+use hexwright_engine::{
+    Action, Event, GameState, Phase, PlayerId, PlayerView, Resource, ResourceSet, Rng,
+};
 
 use crate::belief::Belief;
 use crate::sample::sample_hidden_with;
@@ -41,6 +43,8 @@ pub struct MctsConfig {
     pub guided: u8,
     /// Generate trade offers the way MLC players trade (see `mlc_offers`).
     pub mlc_trades: bool,
+    /// Do not rob a recent trade partner when someone else can be robbed.
+    pub protect_partners: bool,
 }
 
 impl Default for MctsConfig {
@@ -56,6 +60,7 @@ impl Default for MctsConfig {
             eval2: false,
             guided: 0,
             mlc_trades: false,
+            protect_partners: false,
         }
     }
 }
@@ -353,6 +358,33 @@ fn playout_pick(s: &GameState, legal: &[Action], rng: &mut Rng, strategy: bool) 
     legal[0]
 }
 
+/// Players `view.me` traded with during the last `turns` turns.
+fn recent_partners(view: &PlayerView, turns: usize) -> Vec<PlayerId> {
+    let mut out = Vec::new();
+    let mut ended = 0;
+    for e in view.events.iter().rev() {
+        match *e {
+            Event::TurnEnded { .. } => {
+                ended += 1;
+                if ended > turns {
+                    break;
+                }
+            }
+            Event::Traded {
+                offerer, partner, ..
+            } => {
+                if offerer == view.me {
+                    out.push(partner);
+                } else if partner == view.me {
+                    out.push(offerer);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// The one resource `hand` lacks to afford a city or settlement, if it is
 /// exactly one card short of either (city first: it is the bigger move).
 pub fn one_card_short(hand: &hexwright_engine::ResourceSet) -> Option<hexwright_engine::Resource> {
@@ -520,6 +552,40 @@ impl Bot for MctsBot {
         }
         let mut root: Vec<Action> = legal.to_vec();
         root.retain(|a| !matches!(a, Action::OfferTrade { .. }));
+        if self.config.protect_partners && view.phase == Phase::MoveRobber {
+            // MLC players rarely rob someone they just traded with (19% of the
+            // next steals vs about 33% by chance): keep that goodwill.
+            // Aryan: such promises hold about 90% of the time, unless the
+            // partner is far in the lead or about to win.
+            let vp = |p: PlayerId| view.players[p as usize].public_victory_points as i32;
+            let best_other = |p: PlayerId| {
+                (0..view.players.len() as PlayerId)
+                    .filter(|&o| o != p)
+                    .map(vp)
+                    .max()
+                    .unwrap_or(0)
+            };
+            let partners: Vec<PlayerId> = recent_partners(view, 8)
+                .into_iter()
+                .filter(|&p| vp(p) < view.points_to_win as i32 - 2 && vp(p) - best_other(p) < 2)
+                .collect();
+            let safe: Vec<Action> = root
+                .iter()
+                .copied()
+                .filter(|a| !matches!(a, Action::MoveRobber { victim: Some(v), .. } if partners.contains(v)))
+                .collect();
+            if safe.iter().any(|a| {
+                matches!(
+                    a,
+                    Action::MoveRobber {
+                        victim: Some(_),
+                        ..
+                    }
+                )
+            }) {
+                root = safe;
+            }
+        }
         if self.config.trades && view.phase == Phase::Main {
             let guess = crate::sample::sample_hidden(view, &mut self.rng);
             let s = view.to_state(&guess, 0);

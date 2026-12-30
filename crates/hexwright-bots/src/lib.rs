@@ -129,7 +129,7 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
             b.weights.seven = 0.2;
             Box::new(b)
         }
-        "mcts-v2g-trade" => {
+        "mcts-v2g-trade" | "mcts-v2g-ally" | "mcts-v2g-dev" => {
             let mut b = MctsBot::new(
                 MctsConfig {
                     use_belief: true,
@@ -137,12 +137,18 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
                     guided: 50,
                     trades: true,
                     mlc_trades: true,
+                    protect_partners: name == "mcts-v2g-ally",
                     ..MctsConfig::default()
                 },
                 seed,
             );
             // MLC partners shed cards over the limit: price in the 7.
             b.weights.seven = 0.2;
+            if name == "mcts-v2g-dev" {
+                // Aryan's ranking: monopoly strongest, year of plenty weakest,
+                // knights both defend and scale. VP cards already count as points.
+                b.weights.dev_values = Some([0.4, 0.3, 0.2, 0.6, 0.0]);
+            }
             Box::new(b)
         }
         "mcts-strategy" => Box::new(MctsBot::new(

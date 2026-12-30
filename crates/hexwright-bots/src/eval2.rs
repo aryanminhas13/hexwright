@@ -23,6 +23,9 @@ pub struct Weights {
     pub race: f32,
     /// Cost per card expected to be lost to a 7 when holding over the limit.
     pub seven: f32,
+    /// Per-card value of unplayed dev cards (knight, road building, year of
+    /// plenty, monopoly, victory point). None: every card is worth `dev_card`.
+    pub dev_values: Option<[f32; 5]>,
 }
 
 impl Default for Weights {
@@ -37,6 +40,7 @@ impl Default for Weights {
             dev_card: 0.3,
             race: 0.4,
             seven: 0.0,
+            dev_values: None,
         }
     }
 }
@@ -200,7 +204,12 @@ pub fn score(s: &GameState, p: PlayerId, w: &Weights) -> f32 {
         + w.harbor * harbor
         + w.can_build * can_build
         + w.hand * hand.total().min(7) as f32
-        + w.dev_card * ps.dev_card_count() as f32
+        + match w.dev_values {
+            None => w.dev_card * ps.dev_card_count() as f32,
+            Some(values) => (0..5)
+                .map(|i| (ps.dev_cards[i] + ps.new_dev_cards[i]) as f32 * values[i])
+                .sum(),
+        }
         + w.race * race
 }
 
