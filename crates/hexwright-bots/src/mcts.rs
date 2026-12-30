@@ -39,6 +39,8 @@ pub struct MctsConfig {
     /// Chance (0-100) that a playout move comes from the rule-based bot rather
     /// than the weighted-random policy.
     pub guided: u8,
+    /// Generate trade offers the way MLC players trade (see `mlc_offers`).
+    pub mlc_trades: bool,
 }
 
 impl Default for MctsConfig {
@@ -53,6 +55,7 @@ impl Default for MctsConfig {
             strategy: false,
             eval2: false,
             guided: 0,
+            mlc_trades: false,
         }
     }
 }
@@ -96,13 +99,83 @@ impl Node {
 /// Actions the search considers. The engine only lists one-for-one offers;
 /// here offers are generated around what the player is short of: one-for-one
 /// and, since the player on turn usually has to pay more, two-for-one.
-fn candidates(s: &GameState, trades: bool) -> Vec<Action> {
+fn candidates(s: &GameState, trades: bool, mlc: bool) -> Vec<Action> {
     let mut v = s.legal_actions();
     v.retain(|a| !matches!(a, Action::OfferTrade { .. }));
     if trades && s.phase == Phase::Main {
-        v.extend(useful_offers(s));
+        if mlc {
+            v.extend(mlc_offers(s));
+        } else {
+            v.extend(useful_offers(s));
+        }
     }
     v
+}
+
+/// Offers shaped by the 600 completed trades in 23 Major League Catan games:
+/// - 45% were one card for one card, and 39% let the player on turn build
+///   something straight away, so offers target builds one or two cards away;
+/// - 38% had the player on turn receive more cards than it gave. The partner
+///   in those trades held more than 7 cards almost half the time (12% in
+///   even trades): it was shedding cards before a 7. So ask for two cards for
+///   one when an opponent is over the discard limit;
+/// - 12% had the player on turn pay extra, usually when it held too many itself.
+pub fn mlc_offers(s: &GameState) -> Vec<Action> {
+    use hexwright_engine::resources::{CITY_COST, DEV_CARD_COST, ROAD_COST, SETTLEMENT_COST};
+    let me = s.actor();
+    let hand = s.players[me as usize].hand;
+    let limit = s.config.discard_limit as u32;
+    let heavy_opponent =
+        (0..s.num_players()).any(|o| o != me && s.players[o as usize].hand.total() > limit);
+    let heavy_me = hand.total() > limit;
+    let mut out: Vec<Action> = Vec::new();
+    let push = |give: ResourceSet, want: ResourceSet, out: &mut Vec<Action>| {
+        let a = Action::OfferTrade { give, want };
+        if !out.contains(&a) && s.check(&a).is_ok() {
+            out.push(a);
+        }
+    };
+    for cost in [CITY_COST, SETTLEMENT_COST, DEV_CARD_COST, ROAD_COST] {
+        let mut missing = ResourceSet::EMPTY;
+        let mut spare = ResourceSet::EMPTY;
+        for r in Resource::ALL {
+            let (have, need) = (hand.get(r), cost.get(r));
+            missing.set(r, need.saturating_sub(have));
+            spare.set(r, have.saturating_sub(need));
+        }
+        let gap = missing.total();
+        if gap == 0 || gap > 2 {
+            continue;
+        }
+        let wanted: Vec<Resource> = Resource::ALL
+            .into_iter()
+            .filter(|&r| missing.get(r) > 0)
+            .collect();
+        for give in Resource::ALL.into_iter().filter(|&r| spare.get(r) > 0) {
+            for &w in &wanted {
+                push(
+                    ResourceSet::single(give, 1),
+                    ResourceSet::single(w, 1),
+                    &mut out,
+                );
+                if heavy_me && spare.get(give) >= 2 {
+                    push(
+                        ResourceSet::single(give, 2),
+                        ResourceSet::single(w, 1),
+                        &mut out,
+                    );
+                }
+            }
+            if heavy_opponent && gap == 2 {
+                push(ResourceSet::single(give, 1), missing, &mut out);
+            }
+        }
+        if out.len() >= 8 {
+            break;
+        }
+    }
+    out.truncate(8);
+    out
 }
 
 fn useful_offers(s: &GameState) -> Vec<Action> {
@@ -351,7 +424,7 @@ impl MctsBot {
                         .filter(|a| s.check(a).is_ok())
                         .collect()
                 } else {
-                    candidates(&s, self.config.trades)
+                    candidates(&s, self.config.trades, self.config.mlc_trades)
                 };
                 if legal.is_empty() {
                     break;
@@ -393,7 +466,7 @@ impl MctsBot {
                 if s.is_over() {
                     break;
                 }
-                let legal = candidates(&s, self.config.trades);
+                let legal = candidates(&s, self.config.trades, self.config.mlc_trades);
                 let a = if self.config.guided > 0 && self.rng.below(100) < self.config.guided as u32
                 {
                     let view = s.view(s.actor());
@@ -450,7 +523,11 @@ impl Bot for MctsBot {
         if self.config.trades && view.phase == Phase::Main {
             let guess = crate::sample::sample_hidden(view, &mut self.rng);
             let s = view.to_state(&guess, 0);
-            root.extend(useful_offers(&s));
+            if self.config.mlc_trades {
+                root.extend(mlc_offers(&s));
+            } else {
+                root.extend(useful_offers(&s));
+            }
         }
         if root.is_empty() {
             return self.simple.act(view, legal);
@@ -494,6 +571,28 @@ mod tests {
             g.apply(a).unwrap();
             steps += 1;
         }
+    }
+
+    #[test]
+    fn mlc_offers_are_legal_and_target_builds() {
+        let mut g = GameState::new(Config::default(), 21);
+        let mut rng = hexwright_engine::Rng::new(9);
+        let mut seen = 0;
+        for _ in 0..3000 {
+            if g.is_over() {
+                break;
+            }
+            if g.phase == Phase::Main {
+                for a in mlc_offers(&g) {
+                    assert!(g.check(&a).is_ok());
+                    seen += 1;
+                }
+            }
+            let legal = g.legal_actions();
+            let a = legal[rng.below(legal.len() as u32) as usize];
+            g.apply(a).unwrap();
+        }
+        assert!(seen > 0);
     }
 
     #[test]

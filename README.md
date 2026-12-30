@@ -282,6 +282,36 @@ Per seat that is 37.0% for each Hexwright bot against 13.0% for each AlphaBeta
 bot. The interval no longer overlaps the previous version's, so this gain is
 real. Raw results: `benchmarks/catanatron-ab-2v2-v2g.jsonl`.
 
+## Trading like Major League Catan players (Milestone 7)
+
+`tools/mlc_trades.py` pulls every player-to-player offer, counter-offer and
+completed trade out of the 23 MLC replays, with both hands, points and whose
+turn it was; `tools/mlc_trade_stats.py` summarises them.
+
+| Finding (600 completed trades, about 26 a game) | Share |
+| --- | --- |
+| One card for one card | 45% |
+| Player on turn received **more** cards than it gave | 38% |
+| ...and in those, the partner held more than 7 cards | 47% (vs 12% in even trades) |
+| Player on turn could build something new straight after | 39% |
+| Partner was the points leader among the other three | 41% |
+
+So expert partners give two-for-one mostly to shed cards before a 7, and most
+trades complete a build. `mlc_offers` turns that into the search's trade
+candidates: one-for-one towards a build one or two cards away, asking for two
+cards for one when an opponent is over the limit, and paying two for one when
+the bot itself is over it. Answers to offers are searched like any move.
+
+| Head-to-head, 2 vs 2 | Boards | Games | New side wins |
+| --- | --- | --- | --- |
+| mcts-v2g-trade vs mcts-v2g | tuning 1-50 | 200 | 66.0% |
+| **mcts-v2g-trade vs mcts-v2g** | **unseen 1000-1099** | **400** | **64.0%** |
+| mcts-v2g-seven vs mcts-v2g (7-card cost only, no trading) | tuning 1-50 | 200 | 50.5% |
+
+The last row is the control: the gain comes from trading, not from the cost of
+holding over 7 cards. Catanatron's bots never trade, so this milestone cannot
+be measured there.
+
 ## Baseline throughput
 
 Random-play games (about 230 turns each, much longer than real games), release

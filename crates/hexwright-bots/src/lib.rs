@@ -115,6 +115,36 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
             },
             seed,
         )),
+        "mcts-v2g-seven" => {
+            // Ablation: the 7-card cost without trading.
+            let mut b = MctsBot::new(
+                MctsConfig {
+                    use_belief: true,
+                    eval2: true,
+                    guided: 50,
+                    ..MctsConfig::default()
+                },
+                seed,
+            );
+            b.weights.seven = 0.2;
+            Box::new(b)
+        }
+        "mcts-v2g-trade" => {
+            let mut b = MctsBot::new(
+                MctsConfig {
+                    use_belief: true,
+                    eval2: true,
+                    guided: 50,
+                    trades: true,
+                    mlc_trades: true,
+                    ..MctsConfig::default()
+                },
+                seed,
+            );
+            // MLC partners shed cards over the limit: price in the 7.
+            b.weights.seven = 0.2;
+            Box::new(b)
+        }
         "mcts-strategy" => Box::new(MctsBot::new(
             MctsConfig {
                 use_belief: true,

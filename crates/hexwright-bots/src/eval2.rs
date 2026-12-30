@@ -21,6 +21,8 @@ pub struct Weights {
     pub hand: f32,
     pub dev_card: f32,
     pub race: f32,
+    /// Cost per card expected to be lost to a 7 when holding over the limit.
+    pub seven: f32,
 }
 
 impl Default for Weights {
@@ -34,6 +36,7 @@ impl Default for Weights {
             hand: 0.04,
             dev_card: 0.3,
             race: 0.4,
+            seven: 0.0,
         }
     }
 }
@@ -180,7 +183,17 @@ pub fn score(s: &GameState, p: PlayerId, w: &Weights) -> f32 {
         None => race += (knights / 3.0).min(1.0) * 0.5,
         _ => {}
     }
-    s.victory_points(p) as f32
+    let mut seven = 0.0;
+    let limit = s.config.discard_limit as u32;
+    if hand.total() > limit {
+        let n = s.num_players();
+        let mut rolls = ((p + n - s.current) % n) as i32 + 1 - s.has_rolled() as i32;
+        if rolls <= 0 {
+            rolls = n as i32;
+        }
+        seven = (1.0 - (5.0f32 / 6.0).powi(rolls)) * (hand.total() / 2) as f32;
+    }
+    s.victory_points(p) as f32 - w.seven * seven
         + w.production * production
         + w.variety * kinds
         + w.expansion * expansion(s, p, &scarce)
