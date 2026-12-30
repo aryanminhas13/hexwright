@@ -2,6 +2,7 @@
 //! legal actions, never the full game state.
 
 pub mod belief;
+pub mod eval2;
 mod heuristic;
 pub mod mcts;
 pub mod openinglab;
@@ -93,6 +94,23 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
         "mcts-belief" => Box::new(MctsBot::new(
             MctsConfig {
                 use_belief: true,
+                ..MctsConfig::default()
+            },
+            seed,
+        )),
+        "mcts-v2" => Box::new(MctsBot::new(
+            MctsConfig {
+                use_belief: true,
+                eval2: true,
+                ..MctsConfig::default()
+            },
+            seed,
+        )),
+        "mcts-v2g" => Box::new(MctsBot::new(
+            MctsConfig {
+                use_belief: true,
+                eval2: true,
+                guided: 50,
                 ..MctsConfig::default()
             },
             seed,

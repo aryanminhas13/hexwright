@@ -34,6 +34,11 @@ pub struct MctsConfig {
     /// the discard limit, buy dev cards to get under it, and rob the player most
     /// likely to hold the card that completes a city or settlement.
     pub strategy: bool,
+    /// Score leaves with the richer version-2 evaluation (see `eval2`).
+    pub eval2: bool,
+    /// Chance (0-100) that a playout move comes from the rule-based bot rather
+    /// than the weighted-random policy.
+    pub guided: u8,
 }
 
 impl Default for MctsConfig {
@@ -46,6 +51,8 @@ impl Default for MctsConfig {
             use_belief: false,
             trades: false,
             strategy: false,
+            eval2: false,
+            guided: 0,
         }
     }
 }
@@ -55,6 +62,7 @@ pub struct MctsBot {
     rng: Rng,
     simple: HeuristicBot,
     belief: Option<Belief>,
+    pub weights: crate::eval2::Weights,
 }
 
 impl MctsBot {
@@ -64,6 +72,7 @@ impl MctsBot {
             rng: Rng::new(seed),
             simple: HeuristicBot::new(),
             belief: None,
+            weights: crate::eval2::Weights::default(),
         }
     }
 }
@@ -179,6 +188,30 @@ fn seven_risk(s: &GameState, p: u8) -> f32 {
         rolls = n as i32;
     }
     1.0 - (5.0f32 / 6.0).powi(rolls)
+}
+
+/// Win chances from the version-2 score (softmax, like `evaluate`).
+pub fn evaluate_v2(s: &GameState, temperature: f32, w: &crate::eval2::Weights) -> [f32; 4] {
+    let n = s.num_players() as usize;
+    let mut out = [0.0f32; 4];
+    if let Some(win) = s.winner() {
+        out[win as usize] = 1.0;
+        return out;
+    }
+    let mut scores = [0.0f32; 4];
+    for (p, score) in scores.iter_mut().enumerate().take(n) {
+        *score = crate::eval2::score(s, p as u8, w);
+    }
+    let max = scores[..n].iter().cloned().fold(f32::MIN, f32::max);
+    let mut sum = 0.0;
+    for p in 0..n {
+        out[p] = ((scores[p] - max) * temperature).exp();
+        sum += out[p];
+    }
+    for v in out.iter_mut().take(n) {
+        *v /= sum;
+    }
+    out
 }
 
 pub fn evaluate_with(s: &GameState, temperature: f32, strategy: bool) -> [f32; 4] {
@@ -361,10 +394,20 @@ impl MctsBot {
                     break;
                 }
                 let legal = candidates(&s, self.config.trades);
-                let a = playout_pick(&s, &legal, &mut self.rng, self.config.strategy);
+                let a = if self.config.guided > 0 && self.rng.below(100) < self.config.guided as u32
+                {
+                    let view = s.view(s.actor());
+                    self.simple.act(&view, &legal)
+                } else {
+                    playout_pick(&s, &legal, &mut self.rng, self.config.strategy)
+                };
                 s.apply(a).expect("legal");
             }
-            let value = evaluate_with(&s, self.config.temperature, self.config.strategy);
+            let value = if self.config.eval2 {
+                evaluate_v2(&s, self.config.temperature, &self.weights)
+            } else {
+                evaluate_with(&s, self.config.temperature, self.config.strategy)
+            };
             for &id in &path {
                 nodes[id].visits += 1;
                 for (acc, v) in nodes[id].value.iter_mut().zip(value) {

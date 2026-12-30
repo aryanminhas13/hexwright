@@ -250,6 +250,38 @@ OPENINGLAB_PATH=/path/to/Catan-Placement-Bot catanatron-play --quiet \
   --players "AB,AB,HW:timeout_ms=5000,HW:timeout_ms=5000" --num 100
 ```
 
+## Stronger search (Milestone 6)
+
+Two changes to the search bot, each kept only after beating the previous
+version **at the same table** (2 vs 2, every seat rotation):
+
+1. **Richer leaf evaluation** (`eval2.rs`): production weighted by how scarce
+   each resource is on the board, the best two settlement spots reachable
+   within two roads, harbours that match production, whether the hand can build
+   a city, settlement or dev card now, and progress in the longest-road and
+   largest-army races. (`mcts-v2`)
+2. **Guided look-ahead**: half of the playout moves come from the rule-based
+   bot instead of a weighted-random policy, so simulated futures look more like
+   real games. (`mcts-v2g`)
+
+| Head-to-head, 2 vs 2 | Boards | Games | New side wins |
+| --- | --- | --- | --- |
+| mcts-v2 vs mcts-belief | tuning 1-50 | 200 | 55.0% |
+| mcts-v2g vs mcts-v2 | tuning 1-50 | 200 | 55.5% |
+| **mcts-v2g vs mcts-belief** | **unseen 1000-1099** | **400** | **62.0%** |
+
+Against Catanatron's AlphaBeta (same setup as above, 400 games):
+
+| Hexwright side | Games won | Share | 95% interval |
+| --- | --- | --- | --- |
+| openinglab+mcts (no hand-reading) | 239 / 400 | 59.8% | 54.9% - 64.4% |
+| openinglab+mcts-belief | 257 / 400 | 64.2% | 59.4% - 68.8% |
+| **openinglab+mcts-v2g** | **296 / 400** | **74.0%** | **69.5% - 78.1%** |
+
+Per seat that is 37.0% for each Hexwright bot against 13.0% for each AlphaBeta
+bot. The interval no longer overlaps the previous version's, so this gain is
+real. Raw results: `benchmarks/catanatron-ab-2v2-v2g.jsonl`.
+
 ## Baseline throughput
 
 Random-play games (about 230 turns each, much longer than real games), release
@@ -268,7 +300,7 @@ These are the "before" numbers; profiling and optimisation come later.
 2. Tournament harness and baseline bots (done)
 3. Determinized Monte Carlo tree search bot (first version done)
 4. Belief tracking over hidden hands, trading, robber policy and OpeningLab openings (first version done)
-5. Benchmark against Catanatron's AlphaBeta bot (done: 64.2% of 2-vs-2 games with hand-reading)
+5. Benchmark against Catanatron's AlphaBeta bot (done: 74.0% of 2-vs-2 games)
 6. Game service (Axum, WebSockets, Postgres) and practice-mode web UI
 7. Learned evaluation (stretch)
 
