@@ -129,7 +129,8 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
             b.weights.seven = 0.2;
             Box::new(b)
         }
-        "mcts-v2g-trade" | "mcts-v2g-ally" | "mcts-v2g-dev" => {
+        "mcts-v2g-trade" | "mcts-v2g-ally" | "mcts-v2g-dev" | "mcts-v2g-exp-hi"
+        | "mcts-v2g-exp-lo" | "mcts-v2g-noleader" | "mcts-v2g-holdk" => {
             let mut b = MctsBot::new(
                 MctsConfig {
                     use_belief: true,
@@ -138,12 +139,21 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
                     trades: true,
                     mlc_trades: true,
                     protect_partners: name == "mcts-v2g-ally",
+                    no_feed_leader: name == "mcts-v2g-noleader",
+                    hold_knights: name == "mcts-v2g-holdk",
                     ..MctsConfig::default()
                 },
                 seed,
             );
             // MLC partners shed cards over the limit: price in the 7.
             b.weights.seven = 0.2;
+            // How much a good spot two roads away is worth, vs building now.
+            if name == "mcts-v2g-exp-hi" {
+                b.weights.expansion *= 2.0;
+            }
+            if name == "mcts-v2g-exp-lo" {
+                b.weights.expansion *= 0.5;
+            }
             if name == "mcts-v2g-dev" {
                 // Aryan's ranking: monopoly strongest, year of plenty weakest,
                 // knights both defend and scale. VP cards already count as points.

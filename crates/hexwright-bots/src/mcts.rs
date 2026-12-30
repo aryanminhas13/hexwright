@@ -45,6 +45,10 @@ pub struct MctsConfig {
     pub mlc_trades: bool,
     /// Do not rob a recent trade partner when someone else can be robbed.
     pub protect_partners: bool,
+    /// Never trade with someone within 2 points of winning (video advice).
+    pub no_feed_leader: bool,
+    /// Keep knights for a real unblock or the army race (video advice).
+    pub hold_knights: bool,
 }
 
 impl Default for MctsConfig {
@@ -61,6 +65,8 @@ impl Default for MctsConfig {
             guided: 0,
             mlc_trades: false,
             protect_partners: false,
+            no_feed_leader: false,
+            hold_knights: false,
         }
     }
 }
@@ -584,6 +590,48 @@ impl Bot for MctsBot {
                 )
             }) {
                 root = safe;
+            }
+        }
+        let near_win = |p: PlayerId| {
+            view.players[p as usize].public_victory_points as i32 >= view.points_to_win as i32 - 2
+        };
+        if self.config.no_feed_leader {
+            if view.phase == Phase::TradeResponses {
+                if let Some(t) = &view.trade {
+                    if near_win(t.from) {
+                        root.retain(|a| !matches!(a, Action::RespondToTrade { accept: true }));
+                    }
+                }
+            }
+            if view.phase == Phase::TradeChoosePartner {
+                let ok: Vec<Action> = root
+                    .iter()
+                    .copied()
+                    .filter(|a| !matches!(a, Action::ConfirmTrade(p) if near_win(*p)))
+                    .collect();
+                if !ok.is_empty() {
+                    root = ok;
+                }
+            }
+        }
+        if self.config.hold_knights && view.phase == Phase::Main {
+            let topo = hexwright_engine::topology::topology();
+            let robbed = topo.hex_vertices[view.robber as usize]
+                .iter()
+                .any(|&v| matches!(view.buildings[v as usize], Some((o, _)) if o == view.me));
+            let mine = view.players[view.me as usize].knights_played;
+            let best = view
+                .players
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != view.me as usize)
+                .map(|(_, p)| p.knights_played)
+                .max()
+                .unwrap_or(0);
+            // Play to take largest army (or to stay ahead of a challenger).
+            let race = mine + 1 >= 3 && mine + 1 > best && mine <= best + 1;
+            if !robbed && !race {
+                root.retain(|a| !matches!(a, Action::PlayKnight));
             }
         }
         if self.config.trades && view.phase == Phase::Main {
