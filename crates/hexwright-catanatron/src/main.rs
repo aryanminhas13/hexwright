@@ -7,7 +7,7 @@ use std::io::{BufRead, Write};
 use std::sync::Arc;
 
 use hexwright_bots::{by_name, Bot};
-use hexwright_catanatron::{decision, Layout};
+use hexwright_catanatron::{decision, Layout, Recorder};
 use serde_json::{json, Value};
 
 fn main() {
@@ -17,6 +17,7 @@ fn main() {
     let layout = Layout::load();
     let mut boards = HashMap::new();
     let mut bots: HashMap<String, Box<dyn Bot>> = HashMap::new();
+    let mut recorders: HashMap<String, Recorder> = HashMap::new();
     let mut seed = 1u64;
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
@@ -33,14 +34,21 @@ fn main() {
             "before" => {
                 boards.insert(game.clone(), Arc::new(layout.board(&msg["state"]["map"])));
                 seed += 1;
+                recorders.insert(game.clone(), Recorder::new());
                 bots.insert(game, by_name(&name, seed).expect("unknown bot"));
             }
             "after" => {
                 boards.remove(&game);
                 bots.remove(&game);
+                recorders.remove(&game);
             }
             "decide" => {
-                let d = decision(&layout, &boards[&game], &msg);
+                let d = decision(
+                    &layout,
+                    &boards[&game],
+                    recorders.get_mut(&game).unwrap(),
+                    &msg,
+                );
                 let pick = if d.options.is_empty() {
                     eprintln!(
                         "hexwright: no mapped action among {}",

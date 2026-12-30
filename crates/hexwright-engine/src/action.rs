@@ -170,6 +170,15 @@ pub enum Event {
     TurnEnded {
         player: PlayerId,
     },
+    /// A player's exact count of one resource became public knowledge. The
+    /// engine never emits this; importers of other engines' logs do (for
+    /// example after a monopoly whose take is not recorded, the count follows
+    /// from the bank).
+    ResourceCountKnown {
+        player: PlayerId,
+        resource: Resource,
+        count: u8,
+    },
     GameWon {
         player: PlayerId,
         points: u8,

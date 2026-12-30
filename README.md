@@ -222,15 +222,31 @@ Per seat that is 29.9% for each Hexwright bot against 20.1% for each AlphaBeta
 bot (fair share 25%). Hexwright wins more from later seats (27% in the first
 seat, 32% in the last).
 
-Caveats: no player-to-player trading (Catanatron's bots never trade). The
-Hexwright bot here does not use the belief tracker, because the bridge passes
-only build events, not the full event log; that is the next step. Reproduce:
+**With hand-reading.** The bridge now rebuilds Hexwright's full public event
+log from Catanatron's action history (rolls and the production they cause,
+using Catanatron's bank-shortage rule; builds; dev-card buys and plays;
+discards; robber moves and steals with the card unknown; bank trades). A
+monopoly's take is not in the record, so it is recovered from the bank.
+`belief_check` replays logged games against the true hands
+(`tools/catanatron_truth.py`): over 26 games, the tracker puts about 62%
+probability on the true hand and never rules it out.
+
+| Side (2 seats each, 400 games) | Games won | Share | 95% interval | Avg VP |
+| --- | --- | --- | --- | --- |
+| Hexwright `openinglab+mcts-belief` | 257 / 400 | **64.2%** | 59.4% - 68.8% | 7.64 |
+| AlphaBeta | 143 / 400 | 35.8% | | 6.60 |
+
+That is 32.1% per Hexwright seat against 17.9% per AlphaBeta seat, up from
+59.8% without hand-reading. The two runs are separate samples and their
+intervals overlap, so the gain points the right way but is not yet proven.
+
+Caveat: no player-to-player trading (Catanatron's bots never trade). Reproduce:
 
 ```bash
 cargo build --release -p hexwright-catanatron
 OPENINGLAB_PATH=/path/to/Catan-Placement-Bot catanatron-play --quiet \
   --accumulator tools/catanatron_results.py \
-  --bot "HW=exec:target/release/hexwright-catanatron openinglab+mcts" \
+  --bot "HW=exec:target/release/hexwright-catanatron openinglab+mcts-belief" \
   --players "AB,AB,HW:timeout_ms=5000,HW:timeout_ms=5000" --num 100
 ```
 
@@ -252,7 +268,7 @@ These are the "before" numbers; profiling and optimisation come later.
 2. Tournament harness and baseline bots (done)
 3. Determinized Monte Carlo tree search bot (first version done)
 4. Belief tracking over hidden hands, trading, robber policy and OpeningLab openings (first version done)
-5. Benchmark against Catanatron's AlphaBeta bot (done: 59.8% of 2-vs-2 games)
+5. Benchmark against Catanatron's AlphaBeta bot (done: 64.2% of 2-vs-2 games with hand-reading)
 6. Game service (Axum, WebSockets, Postgres) and practice-mode web UI
 7. Learned evaluation (stretch)
 

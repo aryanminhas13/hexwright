@@ -242,6 +242,14 @@ impl Belief {
                 }
                 self.add(player, ResourceSet::single(resource, taken));
             }
+            Event::ResourceCountKnown {
+                player,
+                resource,
+                count,
+            } => self.map(player, |mut h| {
+                h.set(resource, count);
+                Some(h)
+            }),
             Event::Discarded { player, resource } => {
                 self.remove(player, ResourceSet::single(resource, 1))
             }

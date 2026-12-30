@@ -154,6 +154,292 @@ pub fn ct_resource(s: &str) -> Resource {
     }
 }
 
+/// Rebuilds Hexwright's public event log from Catanatron's action history, so
+/// the belief tracker sees what a player at the table would: rolls and the
+/// production they cause, builds, dev-card buys and plays, discards, robber
+/// moves and steals (card unknown), and bank trades.
+#[derive(Default)]
+pub struct Recorder {
+    processed: usize,
+    events: Vec<Event>,
+    buildings: HashMap<VertexId, (PlayerId, Building)>,
+    robber: Option<HexId>,
+    bank: [u32; 5],
+    settlements: [u8; MAX_PLAYERS],
+    free_roads: [u8; MAX_PLAYERS],
+}
+
+impl Recorder {
+    pub fn events_len(&self) -> usize {
+        self.events.len()
+    }
+
+    pub fn robber(&self) -> Option<HexId> {
+        self.robber
+    }
+
+    /// Buildings as this recorder has tracked them.
+    pub fn buildings(&self) -> &HashMap<VertexId, (PlayerId, Building)> {
+        &self.buildings
+    }
+
+    /// The bank as this recorder has tracked it, in Hexwright resource order.
+    pub fn bank(&self) -> [u32; 5] {
+        self.bank
+    }
+
+    pub fn new() -> Recorder {
+        Recorder {
+            bank: [19; 5],
+            ..Recorder::default()
+        }
+    }
+
+    fn pay(&mut self, cost: ResourceSet) {
+        for r in Resource::ALL {
+            self.bank[r as usize] += cost.get(r) as u32;
+        }
+    }
+
+    fn give(&mut self, player: PlayerId, got: ResourceSet) {
+        for r in Resource::ALL {
+            self.bank[r as usize] -= (got.get(r) as u32).min(self.bank[r as usize]);
+        }
+        if got.total() > 0 {
+            self.events.push(Event::Produced {
+                player,
+                resources: got,
+            });
+        }
+    }
+
+    fn produce(&mut self, board: &Board, total: u8) {
+        let topo = topology();
+        let mut payout = [ResourceSet::EMPTY; MAX_PLAYERS];
+        let mut totals = [0u32; 5];
+        for &h in &board.hexes_by_number[total as usize] {
+            if Some(h) == self.robber {
+                continue;
+            }
+            let Some(r) = board.terrain[h as usize].resource() else {
+                continue;
+            };
+            for &v in &topo.hex_vertices[h as usize] {
+                if let Some(&(p, b)) = self.buildings.get(&v) {
+                    let n = if b == Building::City { 2 } else { 1 };
+                    payout[p as usize].add(&ResourceSet::single(r, n));
+                    totals[r as usize] += n as u32;
+                }
+            }
+        }
+        // Catanatron: a resource the bank cannot pay in full is paid to nobody.
+        // Judge that against the bank before anyone is paid.
+        let bank = self.bank;
+        for (p, mut got) in payout.into_iter().enumerate() {
+            for r in Resource::ALL {
+                if totals[r as usize] > bank[r as usize] {
+                    got.set(r, 0);
+                }
+            }
+            self.give(p as PlayerId, got);
+        }
+    }
+
+    pub fn update(
+        &mut self,
+        layout: &Layout,
+        board: &Board,
+        s: &Value,
+        seat: &dyn Fn(&str) -> PlayerId,
+    ) -> Vec<Event> {
+        use hexwright_engine::resources::{CITY_COST, DEV_CARD_COST, ROAD_COST, SETTLEMENT_COST};
+        use hexwright_engine::DevCard;
+        let topo = topology();
+        if self.robber.is_none() {
+            self.robber = Some(board.desert);
+        }
+        let records = s["action_records"].as_array().unwrap();
+        for rec in &records[self.processed.min(records.len())..] {
+            let a = &rec[0];
+            let p = seat(a[0].as_str().unwrap());
+            let pi = p as usize;
+            let v = &a[2];
+            match a[1].as_str().unwrap() {
+                "ROLL" => {
+                    let d = &rec[1];
+                    let (x, y) = (
+                        d[0].as_u64().unwrap_or(0) as u8,
+                        d[1].as_u64().unwrap_or(0) as u8,
+                    );
+                    self.events.push(Event::Rolled {
+                        player: p,
+                        dice: (x, y),
+                    });
+                    if x + y != 7 {
+                        self.produce(board, x + y);
+                    }
+                }
+                "BUILD_SETTLEMENT" => {
+                    let vx = layout.vertex(v.as_u64().unwrap());
+                    self.buildings.insert(vx, (p, Building::Settlement));
+                    self.settlements[pi] += 1;
+                    self.events.push(Event::Built {
+                        player: p,
+                        building: Building::Settlement,
+                        vertex: vx,
+                    });
+                    match self.settlements[pi] {
+                        1 => {}
+                        2 => {
+                            // Second opening settlement pays one card per neighbouring tile.
+                            let mut got = ResourceSet::EMPTY;
+                            for &h in &topo.vertex_hexes[vx as usize] {
+                                if let Some(r) = board.terrain[h as usize].resource() {
+                                    got.add(&ResourceSet::single(r, 1));
+                                }
+                            }
+                            self.give(p, got);
+                        }
+                        _ => self.pay(SETTLEMENT_COST),
+                    }
+                }
+                "BUILD_CITY" => {
+                    let vx = layout.vertex(v.as_u64().unwrap());
+                    self.buildings.insert(vx, (p, Building::City));
+                    self.pay(CITY_COST);
+                    self.events.push(Event::Built {
+                        player: p,
+                        building: Building::City,
+                        vertex: vx,
+                    });
+                }
+                "BUILD_ROAD" => {
+                    let roads_so_far = self
+                        .events
+                        .iter()
+                        .filter(|e| matches!(e, Event::BuiltRoad { player, .. } if *player == p))
+                        .count();
+                    if roads_so_far < 2 {
+                        // Opening roads are free.
+                    } else if self.free_roads[pi] > 0 {
+                        self.free_roads[pi] -= 1;
+                    } else {
+                        self.pay(ROAD_COST);
+                    }
+                    self.events.push(Event::BuiltRoad {
+                        player: p,
+                        edge: layout.edge_of(v),
+                    });
+                }
+                "BUY_DEVELOPMENT_CARD" => {
+                    self.pay(DEV_CARD_COST);
+                    self.events.push(Event::BoughtDevCard {
+                        player: p,
+                        card: None,
+                    });
+                }
+                "PLAY_KNIGHT_CARD" => self.events.push(Event::PlayedDevCard {
+                    player: p,
+                    card: DevCard::Knight,
+                }),
+                "PLAY_ROAD_BUILDING" => {
+                    self.free_roads[pi] = 2;
+                    self.events.push(Event::PlayedDevCard {
+                        player: p,
+                        card: DevCard::RoadBuilding,
+                    });
+                }
+                "PLAY_YEAR_OF_PLENTY" => {
+                    let mut got = ResourceSet::EMPTY;
+                    for r in v
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|x| x.as_str())
+                    {
+                        got.add(&ResourceSet::single(ct_resource(r), 1));
+                    }
+                    for r in Resource::ALL {
+                        self.bank[r as usize] -= (got.get(r) as u32).min(self.bank[r as usize]);
+                    }
+                    self.events.push(Event::PlayedDevCard {
+                        player: p,
+                        card: DevCard::YearOfPlenty,
+                    });
+                    self.events.push(Event::YearOfPlenty {
+                        player: p,
+                        resources: got,
+                    });
+                }
+                "PLAY_MONOPOLY" => {
+                    // The record does not say how many cards were taken, but the bank does.
+                    let r = ct_resource(v.as_str().unwrap_or("ORE"));
+                    self.events.push(Event::PlayedDevCard {
+                        player: p,
+                        card: DevCard::Monopoly,
+                    });
+                    self.events.push(Event::Monopoly {
+                        player: p,
+                        resource: r,
+                        taken: 0,
+                    });
+                    // Every copy outside the bank is now in the monopolist's hand.
+                    let count = 19u32.saturating_sub(self.bank[r as usize]) as u8;
+                    self.events.push(Event::ResourceCountKnown {
+                        player: p,
+                        resource: r,
+                        count,
+                    });
+                }
+                "DISCARD_RESOURCE" => {
+                    if let Some(r) = v.as_str().or(rec[1].as_str()) {
+                        let r = ct_resource(r);
+                        self.bank[r as usize] += 1;
+                        self.events.push(Event::Discarded {
+                            player: p,
+                            resource: r,
+                        });
+                    }
+                }
+                "MOVE_ROBBER" => {
+                    if let Some(&h) = layout.tile_to_hex.get(&cube(&v[0])) {
+                        self.robber = Some(h);
+                        self.events.push(Event::RobberMoved { player: p, hex: h });
+                    }
+                    if let Some(victim) = v[1].as_str() {
+                        self.events.push(Event::Stole {
+                            thief: p,
+                            victim: seat(victim),
+                            resource: None,
+                        });
+                    }
+                }
+                "MARITIME_TRADE" => {
+                    let arr = v.as_array().unwrap();
+                    let mut gave = ResourceSet::EMPTY;
+                    for x in &arr[..4] {
+                        if let Some(r) = x.as_str() {
+                            gave.add(&ResourceSet::single(ct_resource(r), 1));
+                        }
+                    }
+                    let got = ct_resource(arr[4].as_str().unwrap());
+                    self.pay(gave);
+                    self.bank[got as usize] = self.bank[got as usize].saturating_sub(1);
+                    self.events.push(Event::BankTraded {
+                        player: p,
+                        gave,
+                        got,
+                    });
+                }
+                "END_TURN" => self.events.push(Event::TurnEnded { player: p }),
+                _ => {}
+            }
+        }
+        self.processed = records.len();
+        self.events.clone()
+    }
+}
+
 /// One decision: the view, and Hexwright actions paired with the Catanatron
 /// action each stands for.
 pub struct Decision {
@@ -161,7 +447,12 @@ pub struct Decision {
     pub options: Vec<(Action, Value)>,
 }
 
-pub fn decision(layout: &Layout, board: &Arc<Board>, msg: &Value) -> Decision {
+pub fn decision(
+    layout: &Layout,
+    board: &Arc<Board>,
+    recorder: &mut Recorder,
+    msg: &Value,
+) -> Decision {
     let s = &msg["state"];
     let colors: Vec<&str> = s["colors"]
         .as_array()
@@ -300,29 +591,7 @@ pub fn decision(layout: &Layout, board: &Arc<Board>, msg: &Value) -> Decision {
     let in_setup = s["is_initial_build_phase"].as_bool().unwrap_or(false);
     let holder = |k: &str| (0..n).find(|&p| flag(p, k)).map(|p| p as PlayerId);
 
-    // Opening placements, in order, as events (OpeningLab needs the order).
-    let mut events = Vec::new();
-    for rec in s["action_records"].as_array().unwrap() {
-        let a = &rec[0];
-        let who = seat(a[0].as_str().unwrap());
-        match a[1].as_str().unwrap() {
-            "BUILD_SETTLEMENT" => events.push(Event::Built {
-                player: who,
-                building: Building::Settlement,
-                vertex: layout.vertex(a[2].as_u64().unwrap()),
-            }),
-            "BUILD_ROAD" => events.push(Event::BuiltRoad {
-                player: who,
-                edge: layout.edge_of(&a[2]),
-            }),
-            "BUILD_CITY" => events.push(Event::Built {
-                player: who,
-                building: Building::City,
-                vertex: layout.vertex(a[2].as_u64().unwrap()),
-            }),
-            _ => {}
-        }
-    }
+    let events = recorder.update(layout, board, s, &seat);
 
     let mut trade_ratios = [4u8; 5];
     for (b, h) in buildings.iter().zip(board.vertex_harbor.iter()) {
