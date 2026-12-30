@@ -21,6 +21,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hexwright-catanatron"
+version = "0.1.0"
+dependencies = [
+ "hexwright-bots",
+ "hexwright-engine",
+ "serde_json",
+]
+
+[[package]]
 name = "hexwright-engine"
 version = "0.1.0"
 

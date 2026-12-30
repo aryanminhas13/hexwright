@@ -194,6 +194,46 @@ What the Milestone 4 numbers say, honestly:
 - Trading does not help yet. The offers are narrow (only for a card the bot is
   one short of) and the heuristic opponents accept or refuse by simple rules.
 
+## Benchmark against Catanatron (Milestone 5)
+
+[Catanatron](https://github.com/bcollazo/catanatron) is the best-known
+open-source Catan engine; its strongest built-in bot is AlphaBeta (depth 2).
+Hexwright plays **inside Catanatron's own engine and rules**, through its stdio
+bot protocol, so the result does not depend on Hexwright's rules matching.
+
+- `crates/hexwright-catanatron`: a Catanatron bot that turns each decision into
+  a Hexwright view, lets a Hexwright bot choose among Catanatron's legal moves,
+  and answers with that move. Catanatron numbers corners and harbour slots the
+  same way on every base board, so `layout.json` (made by
+  `tools/catanatron_layout.py`) maps them onto Hexwright's lattice once.
+- `tools/catanatron_results.py`: an accumulator that logs one line per game.
+- Raw results: `benchmarks/catanatron-ab-2v2.jsonl`; summary:
+  `python3 tools/catanatron_summary.py`.
+
+**Setup:** 4-player games, 2 Hexwright bots (`openinglab+mcts`) and 2 AlphaBeta
+bots at each table, seating shuffled by Catanatron every game, 400 games.
+
+| Side | Games won | Share | 95% interval | Avg VP |
+| --- | --- | --- | --- | --- |
+| Hexwright (2 seats) | 239 / 400 | **59.8%** | 54.9% - 64.4% | 7.40 |
+| AlphaBeta (2 seats) | 161 / 400 | 40.2% | | 6.66 |
+
+Per seat that is 29.9% for each Hexwright bot against 20.1% for each AlphaBeta
+bot (fair share 25%). Hexwright wins more from later seats (27% in the first
+seat, 32% in the last).
+
+Caveats: no player-to-player trading (Catanatron's bots never trade). The
+Hexwright bot here does not use the belief tracker, because the bridge passes
+only build events, not the full event log; that is the next step. Reproduce:
+
+```bash
+cargo build --release -p hexwright-catanatron
+OPENINGLAB_PATH=/path/to/Catan-Placement-Bot catanatron-play --quiet \
+  --accumulator tools/catanatron_results.py \
+  --bot "HW=exec:target/release/hexwright-catanatron openinglab+mcts" \
+  --players "AB,AB,HW:timeout_ms=5000,HW:timeout_ms=5000" --num 100
+```
+
 ## Baseline throughput
 
 Random-play games (about 230 turns each, much longer than real games), release
@@ -212,7 +252,7 @@ These are the "before" numbers; profiling and optimisation come later.
 2. Tournament harness and baseline bots (done)
 3. Determinized Monte Carlo tree search bot (first version done)
 4. Belief tracking over hidden hands, trading, robber policy and OpeningLab openings (first version done)
-5. Head-to-head benchmark against Catanatron's AlphaBeta bot
+5. Benchmark against Catanatron's AlphaBeta bot (done: 59.8% of 2-vs-2 games)
 6. Game service (Axum, WebSockets, Postgres) and practice-mode web UI
 7. Learned evaluation (stretch)
 

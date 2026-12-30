@@ -1,0 +1,11 @@
+[package]
+name = "hexwright-catanatron"
+version = "0.1.0"
+description = "Plays a Hexwright bot inside Catanatron over its stdio bot protocol"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hexwright-engine = { path = "../hexwright-engine" }
+hexwright-bots = { path = "../hexwright-bots" }
+serde_json = "1"
