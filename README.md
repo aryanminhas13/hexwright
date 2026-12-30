@@ -309,7 +309,19 @@ the bot itself is over it. Answers to offers are searched like any move.
 | mcts-v2g-seven vs mcts-v2g (7-card cost only, no trading) | tuning 1-50 | 200 | 50.5% |
 
 The last row is the control: the gain comes from trading, not from the cost of
-holding over 7 cards. Catanatron's bots never trade, so this milestone cannot
+holding over 7 cards.
+
+Two more expert ideas, tested the same way against `mcts-v2g-trade` (tuning
+boards, 200 games) and **not kept** because neither won:
+
+| Variant | New side wins |
+| --- | --- |
+| `mcts-v2g-ally`: no robbing a trade partner for 8 turns, unless they lead by 2+ or are within 2 of winning (in MLC games, partners rob each other 19% of the time vs about 33% by chance) | 46.0% |
+| `mcts-v2g-dev`: unplayed dev cards valued by type (monopoly 0.6, knight 0.4, road building 0.3, year of plenty 0.2) instead of 0.3 each | 47.5% |
+
+Partner protection pays off between people who return the favour; these bots
+do not, so it only gives up good steals. Per-card values add little because
+the search already plays the cards out in its look-ahead. Catanatron's bots never trade, so this milestone cannot
 be measured there.
 
 ## Baseline throughput
