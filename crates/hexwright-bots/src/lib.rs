@@ -130,7 +130,8 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
             Box::new(b)
         }
         "mcts-v2g-trade" | "mcts-v2g-ally" | "mcts-v2g-dev" | "mcts-v2g-exp-hi"
-        | "mcts-v2g-exp-lo" | "mcts-v2g-noleader" | "mcts-v2g-holdk" => {
+        | "mcts-v2g-exp-lo" | "mcts-v2g-noleader" | "mcts-v2g-holdk" | "mcts-v2g-deep"
+        | "mcts-v2g-2k" => {
             let mut b = MctsBot::new(
                 MctsConfig {
                     use_belief: true,
@@ -141,6 +142,10 @@ pub fn by_name(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
                     protect_partners: name == "mcts-v2g-ally",
                     no_feed_leader: name == "mcts-v2g-noleader",
                     hold_knights: name == "mcts-v2g-holdk",
+                    // Longer look-ahead: each playout runs twice as many moves,
+                    // or the search runs twice as many playouts.
+                    playout_actions: if name == "mcts-v2g-deep" { 40 } else { 20 },
+                    iterations: if name == "mcts-v2g-2k" { 2000 } else { 1000 },
                     ..MctsConfig::default()
                 },
                 seed,
