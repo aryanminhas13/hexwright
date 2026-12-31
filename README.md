@@ -334,7 +334,21 @@ tested the same way (tuning boards, 200 games each, against `mcts-v2g-trade`):
 | `mcts-v2g-holdk`: keep knights unless the robber is on you or the army is in reach | 49.5% |
 
 None is a real change, so none is kept. The search already avoids handing a
-near-winner the last card and finds good moments for knights on its own. Catanatron's bots never trade, so this milestone cannot
+near-winner the last card and finds good moments for knights on its own.
+
+## Milestone 9: longer look-ahead
+
+Two ways to think harder, each against `mcts-v2g-trade` (2 vs 2, 200 games):
+
+| Variant | Boards | New side wins |
+| --- | --- | --- |
+| `mcts-v2g-deep`: playouts run 40 moves instead of 20 | tuning | 45.0% |
+| `mcts-v2g-2k`: 2,000 playouts per move instead of 1,000 | tuning | 62.5% |
+| `mcts-v2g-2k` | unseen (seeds 1000+) | **61.0%** |
+
+More playouts is the strongest single change since the MLC trading model; it
+costs twice the thinking time per move. Longer playouts hurt slightly: the
+far end of a random future is mostly noise. `mcts-v2g-2k` is the new best. Catanatron's bots never trade, so this milestone cannot
 be measured there.
 
 ## Baseline throughput
