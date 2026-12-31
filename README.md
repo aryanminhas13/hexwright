@@ -348,7 +348,13 @@ Two ways to think harder, each against `mcts-v2g-trade` (2 vs 2, 200 games):
 
 More playouts is the strongest single change since the MLC trading model; it
 costs twice the thinking time per move. Longer playouts hurt slightly: the
-far end of a random future is mostly noise. `mcts-v2g-2k` is the new best. Catanatron's bots never trade, so this milestone cannot
+far end of a random future is mostly noise. `mcts-v2g-2k` is the new best.
+
+Against Catanatron's AlphaBeta (400 games, 2 vs 2, seating shuffled),
+`openinglab+mcts-v2g-2k` won **73.8%** of games (36.9% per seat, 95% interval
+33.6%-40.3%; AlphaBeta 13.1% per seat), level with `mcts-v2g`'s 74.0%. Its
+gains show up against bots that trade; against a bot that never trades, the
+extra search changes little. Raw results: `benchmarks/catanatron-ab-2v2-2k.jsonl`. Catanatron's bots never trade, so this milestone cannot
 be measured there.
 
 ## Baseline throughput
