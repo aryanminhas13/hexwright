@@ -321,7 +321,20 @@ boards, 200 games) and **not kept** because neither won:
 
 Partner protection pays off between people who return the favour; these bots
 do not, so it only gives up good steals. Per-card values add little because
-the search already plays the cards out in its look-ahead. Catanatron's bots never trade, so this milestone cannot
+the search already plays the cards out in its look-ahead.
+
+Advice from strong players' commentary videos, and the value of expansion,
+tested the same way (tuning boards, 200 games each, against `mcts-v2g-trade`):
+
+| Variant | New side wins |
+| --- | --- |
+| `mcts-v2g-exp-hi`: a good spot within two roads worth twice as much | 51.5% |
+| `mcts-v2g-exp-lo`: the same spot worth half as much | 52.0% |
+| `mcts-v2g-noleader`: no trades with anyone within 2 points of winning | 50.0% |
+| `mcts-v2g-holdk`: keep knights unless the robber is on you or the army is in reach | 49.5% |
+
+None is a real change, so none is kept. The search already avoids handing a
+near-winner the last card and finds good moments for knights on its own. Catanatron's bots never trade, so this milestone cannot
 be measured there.
 
 ## Baseline throughput
